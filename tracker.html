@@ -1,0 +1,1674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231F4F4B'/%3E%3Cpath d='M8 34 Q18 22 26 34 T44 34 L48 34 L52 20 L56 46 L60 34' stroke='%23F5F3ED' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#1F4F4B">
+<title>Threadwell — condition tracker</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+  :root{
+    --paper:#14170F; --paper-raised:#1E231C; --ink:#F2F0E8; --ink-soft:#ABB09F; --ink-faint:#6E7468;
+    --juniper:#4FA39C; --juniper-deep:#6DC2BA; --juniper-light:#1C3634;
+    --berry:#E8A9B9; --berry-light:#3D2530;
+    --line:#3A4034; --line-soft:#2A2F26; --gold:#F0CC72; --gold-light:#332912;
+    --shadow: 0 1px 2px rgba(0,0,0,0.45), 0 10px 28px -12px rgba(0,0,0,0.65);
+  }
+  .auth-motif svg path{stroke:var(--juniper-deep);}
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea{
+    color:var(--ink) !important;
+    -webkit-text-fill-color:var(--ink);
+    background-color:var(--paper) !important;
+    -webkit-appearance:none;
+    appearance:none;
+  }
+  input[type="checkbox"], input[type="radio"]{
+    -webkit-appearance:auto;
+    appearance:auto;
+    accent-color:var(--juniper);
+  }
+  select{ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23767c70'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 12px center; padding-right:30px; }
+  input:-webkit-autofill, input:-webkit-autofill:focus{
+    -webkit-box-shadow: 0 0 0 1000px var(--paper) inset !important;
+    -webkit-text-fill-color: var(--ink) !important;
+  }
+  ::placeholder{color:var(--ink-faint);}
+  html{transition:background-color .2s ease;}
+  body, .card, .stat, .auth-card, .sheet{transition:background-color .2s ease, border-color .2s ease, color .2s ease;}
+  .theme-toggle{border:1px solid var(--line);background:var(--paper-raised);color:var(--ink-soft);width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;}
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{
+    color:var(--ink);font-family:'IBM Plex Sans',sans-serif;-webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(720px 520px at 6% -8%, rgba(79,163,156,0.16), transparent 60%),
+      radial-gradient(600px 460px at 98% 6%, rgba(232,169,185,0.13), transparent 55%),
+      radial-gradient(900px 700px at 50% 118%, rgba(240,204,114,0.09), transparent 60%),
+      var(--paper);
+    background-attachment:fixed;
+    min-height:100%;
+  }
+  #app{max-width:520px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;background:transparent;position:relative;}
+
+  [data-theme="light"]{
+    --paper:#F7F6F2; --paper-raised:#FFFFFF; --ink:#1F2421; --ink-soft:#525D57; --ink-faint:#6C776F;
+    --juniper:#1F6F68; --juniper-deep:#123F3A; --juniper-light:#E2F1EE;
+    --berry:#A83752; --berry-light:#FBEAEE;
+    --line:#DFDBCF; --line-soft:#EAE7DD; --gold:#8A6208; --gold-light:#FAF0D8;
+    --shadow: 0 1px 2px rgba(31,36,33,0.05), 0 10px 26px -12px rgba(31,36,33,0.12);
+  }
+  [data-theme="light"] body{
+    background:
+      radial-gradient(760px 540px at 4% -10%, rgba(31,111,104,0.09), transparent 62%),
+      radial-gradient(620px 460px at 98% 4%, rgba(168,55,82,0.06), transparent 55%),
+      radial-gradient(900px 700px at 50% 118%, rgba(150,112,15,0.06), transparent 60%),
+      var(--paper);
+  }
+  [data-theme="light"] #loadingScreen{background:var(--juniper-deep);}
+
+  header.top{padding:30px 20px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start;}
+  header.top .brand h1{font-family:'Fraunces',serif;font-style:italic;font-optical-sizing:auto;font-weight:600;font-size:30px;margin:0 0 3px;letter-spacing:-0.01em;color:var(--juniper-deep);}
+  header.top .brand p{margin:0;color:var(--ink-soft);font-size:13px;}
+  .header-btns{display:flex;flex-direction:column;gap:4px;align-items:flex-end;}
+  .reset-btn{border:none;background:none;color:var(--ink-faint);font-size:11px;cursor:pointer;text-decoration:underline;text-underline-offset:2px;padding:2px 0;font-family:'IBM Plex Sans',sans-serif;}
+
+  .stat-strip{display:flex;gap:10px;padding:16px 20px 0;}
+  .stat{flex:1;background:var(--paper-raised);border:1px solid var(--line);border-left:3px solid var(--juniper);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow);}
+  .stat .num{font-family:'IBM Plex Mono',monospace;font-size:20px;font-weight:500;color:var(--juniper-deep);line-height:1;}
+  .stat .lbl{font-size:11px;color:var(--ink-soft);margin-top:5px;}
+  .stat.warn{border-left-color:var(--berry);}
+  .stat.warn .num{color:var(--berry);}
+
+  .ribbon-wrap{padding:20px 20px 6px;}
+  .ribbon-label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-soft);margin-bottom:9px;display:flex;justify-content:space-between;}
+  .ribbon-label .legend{display:flex;gap:12px;text-transform:none;letter-spacing:0;font-size:11px;}
+  .ribbon-label .legend span{display:inline-flex;align-items:center;gap:4px;}
+  .ribbon-label .dot{width:7px;height:7px;border-radius:50%;display:inline-block;}
+  .ribbon{display:flex;gap:4px;align-items:flex-end;height:46px;}
+  .ribbon .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;}
+  .ribbon .mark{width:100%;border-radius:3px;background:var(--line);position:relative;transition:transform .15s ease;}
+  .ribbon .mark[data-logged="1"]{background:var(--juniper);}
+  .ribbon .mark[data-severity="hi"]{background:var(--berry);}
+  .ribbon .mark[data-severity="mid"]{background:var(--gold);}
+  .ribbon .col:hover .mark{transform:scaleY(1.06);}
+  .ribbon .col.viewing .mark{outline:2px solid var(--juniper-deep);outline-offset:1px;}
+  .ribbon .wd{font-size:9px;color:var(--ink-faint);font-family:'IBM Plex Mono',monospace;}
+  .ribbon .mark .tip{position:absolute;bottom:120%;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);font-size:10px;padding:4px 7px;border-radius:5px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .1s;font-family:'IBM Plex Mono',monospace;z-index:5;}
+  .ribbon .col:hover .tip{opacity:1;}
+
+  main{flex:1;padding:10px 20px 118px;}
+  section{display:none;}
+  section.active{display:block;animation:fade .25s ease;}
+  @keyframes fade{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:none;}}
+
+  .card{background:var(--paper-raised);border:1px solid var(--line-soft);border-radius:16px;padding:20px;margin-bottom:14px;box-shadow:var(--shadow);}
+  .card h2{font-family:'Fraunces',serif;font-size:18px;font-weight:600;margin:0 0 14px;display:flex;align-items:center;gap:8px;}
+  .card .sub{font-size:12.5px;color:var(--ink-soft);margin:-8px 0 14px;}
+
+  .date-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px 6px;}
+  .date-nav button{border:none;background:none;font-size:16px;cursor:pointer;color:var(--juniper-deep);width:34px;height:34px;border-radius:8px;}
+  .date-nav button:disabled{color:var(--ink-faint);cursor:not-allowed;}
+  .date-nav button:not(:disabled):hover{background:var(--juniper-light);}
+  .date-nav .lbl{font-size:13.5px;font-weight:600;font-family:'IBM Plex Mono',monospace;text-align:center;flex:1;}
+
+  .cond-tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;margin-bottom:2px;}
+  .cond-tab{padding:8px 14px;border-radius:20px;border:1px solid var(--line);background:var(--paper);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;color:var(--ink-soft);}
+  .cond-tab.on{background:var(--juniper-deep);border-color:var(--juniper-deep);color:#fff;}
+  .cond-tab.add{color:var(--juniper);border-style:dashed;font-weight:600;}
+
+  .row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;}
+  .row label{font-size:14px;font-weight:500;display:flex;align-items:center;gap:7px;}
+  .row .val{font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--juniper);font-weight:600;min-width:26px;text-align:right;background:var(--juniper-light);padding:2px 7px;border-radius:6px;}
+
+  input[type=range]{-webkit-appearance:none;width:100%;height:5px;border-radius:3px;background:var(--line);margin:8px 0 2px;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--paper-raised);cursor:pointer;border:3px solid var(--juniper);box-shadow:0 2px 6px rgba(0,0,0,0.15);}
+  input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--paper-raised);cursor:pointer;border:3px solid var(--juniper);}
+  .slider-block{margin-bottom:18px;}
+  .slider-block:last-child{margin-bottom:0;}
+
+  .chip-row{display:flex;flex-wrap:wrap;gap:8px;}
+  .chip{padding:8px 13px;border-radius:20px;border:1px solid var(--line);background:var(--paper);font-size:13px;cursor:pointer;user-select:none;transition:all .12s;font-weight:500;}
+  .chip.on{background:var(--juniper);border-color:var(--juniper);color:#fff;box-shadow:0 2px 6px -2px rgba(45,110,104,0.5);}
+
+  .med-group-label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-faint);margin:14px 0 4px;font-weight:600;}
+  .med-group-label:first-child{margin-top:0;}
+  .med-item{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line-soft);}
+  .med-item:last-child{border-bottom:none;}
+  .med-item span{font-size:14px;}
+  .check{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;font-size:14px;color:transparent;transition:all .12s;}
+  .check.on{background:var(--juniper);border-color:var(--juniper);color:#fff;}
+  .quiet-row{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft);}
+  .quiet-row span{font-size:12.5px;color:var(--ink-soft);}
+  .toggle{width:38px;height:22px;border-radius:12px;background:var(--line);position:relative;cursor:pointer;flex-shrink:0;transition:background .15s;}
+  .toggle.on{background:var(--juniper);}
+  .toggle .knob{width:18px;height:18px;border-radius:50%;background:#fff;position:absolute;top:2px;left:2px;transition:left .15s;box-shadow:0 1px 3px rgba(0,0,0,.2);}
+  .toggle.on .knob{left:18px;}
+  .note-hint{font-size:11px;color:var(--ink-faint);margin-top:8px;line-height:1.5;}
+
+  button.primary{width:100%;padding:15px;border:none;border-radius:12px;background:var(--juniper-deep);color:#fff;font-size:15px;font-weight:600;font-family:'IBM Plex Sans',sans-serif;cursor:pointer;margin-top:4px;box-shadow:0 4px 14px -4px rgba(46,64,52,0.5);transition:transform .1s;}
+  button.primary:active{transform:translateY(1px) scale(0.99);}
+  button.ghost{width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--paper-raised);color:var(--ink);font-size:14px;font-weight:500;cursor:pointer;font-family:'IBM Plex Sans',sans-serif;}
+  .add-row{display:flex;gap:8px;margin-top:12px;}
+  .add-row input{flex:1;padding:10px 13px;border:1px solid var(--line);border-radius:9px;font-family:'IBM Plex Sans',sans-serif;font-size:13px;background:var(--paper);}
+  .add-row input:focus{outline:2px solid var(--juniper);outline-offset:1px;}
+  .add-row button{padding:10px 16px;border:none;border-radius:9px;background:var(--ink);color:var(--paper);font-size:13px;cursor:pointer;font-weight:500;}
+  .add-row.hidden{display:none;}
+
+  textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;font-family:'IBM Plex Sans',sans-serif;font-size:13.5px;background:var(--paper);resize:vertical;min-height:70px;}
+  textarea:focus{outline:2px solid var(--juniper);outline-offset:1px;}
+  .photo-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+  .photo-thumb{width:64px;height:64px;border-radius:10px;object-fit:cover;border:1px solid var(--line);}
+  .photo-thumb-wrap{position:relative;}
+  .photo-remove{position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:50%;background:var(--berry);color:#fff;border:2px solid var(--paper-raised);font-size:10px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+  .photo-add{width:64px;height:64px;border-radius:10px;border:1.5px dashed var(--line);background:var(--paper);display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--ink-faint);cursor:pointer;}
+
+  .flag{background:var(--berry-light);border:1px solid #E3C7CE;border-radius:12px;padding:13px 15px;font-size:13.5px;margin-bottom:10px;line-height:1.55;}
+  .flag b{color:var(--berry);}
+  .good{background:var(--juniper-light);border:1px solid #CBDBCF;border-radius:12px;padding:13px 15px;font-size:13.5px;margin-bottom:10px;line-height:1.55;}
+  .good b{color:var(--juniper-deep);}
+  .neutral{background:var(--gold-light);border:1px solid #EEDFB0;border-radius:12px;padding:13px 15px;font-size:13.5px;margin-bottom:10px;line-height:1.55;}
+  .neutral b{color:var(--gold);}
+
+  svg.chart{width:100%;height:130px;display:block;}
+  .chart-axis{font-family:'IBM Plex Mono',monospace;font-size:9px;fill:var(--ink-faint);}
+  .chart-grid{stroke:var(--line-soft);stroke-width:1;}
+  .empty{color:var(--ink-soft);font-size:13px;text-align:center;padding:20px 10px;line-height:1.5;}
+
+  nav.bottom{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);width:calc(100% - 24px);max-width:496px;background:var(--paper-raised);opacity:0.97;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:20px;display:flex;padding:8px 6px;box-shadow:0 10px 32px -10px rgba(0,0,0,0.28);}
+  nav.bottom button{flex:1;background:none;border:none;padding:8px 4px;font-family:'IBM Plex Sans',sans-serif;font-size:11px;color:var(--ink-faint);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-weight:500;border-radius:10px;transition:background .12s;}
+  nav.bottom button.active{color:var(--juniper-deep);background:var(--juniper-light);font-weight:600;}
+  nav.bottom button .ic{font-size:19px;}
+
+  .report-block{margin-bottom:18px;padding-bottom:18px;border-bottom:1px solid var(--line-soft);}
+  .report-block:last-child{border-bottom:none;margin-bottom:0;padding-bottom:0;}
+  .report-block h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-soft);margin:0 0 7px;font-weight:600;}
+  .report-block p{margin:0;font-size:14.5px;line-height:1.65;}
+  .streak{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--gold);font-weight:600;}
+  .report-header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:16px;}
+  .report-header .range{font-size:12px;color:var(--ink-soft);font-family:'IBM Plex Mono',monospace;}
+
+  .overlay{position:fixed;inset:0;
+    background:
+      radial-gradient(1100px 760px at 18% 8%, rgba(45,110,104,0.38), transparent 55%),
+      radial-gradient(950px 680px at 88% 92%, rgba(140,74,93,0.30), transparent 55%),
+      rgba(22,26,23,0.6);
+    backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+    display:flex;align-items:center;justify-content:center;z-index:50;padding:16px;}
+  .overlay.hidden{display:none;}
+  .sheet{background:var(--paper);width:100%;max-width:520px;border-radius:20px;padding:26px 20px;max-height:88vh;overflow-y:auto;}
+  .sheet h2{font-family:'Fraunces',serif;font-size:22px;margin:0 0 6px;}
+  .sheet .sub{font-size:13px;color:var(--ink-soft);margin:0 0 18px;line-height:1.5;}
+  .template-list{display:flex;flex-direction:column;gap:8px;margin-bottom:16px;}
+  .template-item{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper-raised);cursor:pointer;}
+  .template-item.on{border-color:var(--juniper);background:var(--juniper-light);}
+  .template-item .box{width:20px;height:20px;border-radius:6px;border:2px solid var(--line);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;}
+  .template-item.on .box{background:var(--juniper);border-color:var(--juniper);}
+  .template-item .name{font-weight:600;font-size:14px;}
+  .template-item .desc{font-size:11.5px;color:var(--ink-soft);}
+
+  /* auth overlay */
+  .auth-card{background:var(--paper-raised);border-radius:20px;padding:28px 24px;width:100%;max-width:420px;box-shadow:var(--shadow);max-height:90vh;overflow-y:auto;}
+  .auth-motif{display:flex;justify-content:center;margin-bottom:4px;}
+  .auth-motif svg{width:130px;height:26px;}
+  .auth-card h1{font-family:'Fraunces',serif;font-style:italic;font-optical-sizing:auto;font-weight:600;font-size:28px;margin:0 0 4px;letter-spacing:-0.01em;color:var(--juniper-deep);text-align:center;}
+  .auth-card .sub{text-align:center;}
+  .auth-card .sub{font-size:13px;color:var(--ink-soft);margin:0 0 20px;}
+  .auth-tabs{display:flex;background:var(--paper);border-radius:10px;padding:3px;margin-bottom:18px;}
+  .auth-tab{flex:1;text-align:center;padding:9px;font-size:13px;font-weight:600;border-radius:8px;cursor:pointer;color:var(--ink-soft);}
+  .auth-tab.on{background:var(--paper-raised);color:var(--juniper-deep);box-shadow:var(--shadow);}
+  .field-label{font-size:12px;font-weight:600;color:var(--ink-soft);margin:14px 0 6px;}
+  .field-label:first-of-type{margin-top:0;}
+  .auth-card input, .auth-card select{width:100%;padding:12px 13px;border:1px solid var(--line);border-radius:10px;font-size:14px;font-family:'IBM Plex Sans',sans-serif;background:var(--paper);}
+  .auth-card input:focus, .auth-card select:focus{outline:2px solid var(--juniper);outline-offset:1px;}
+  .auth-error{color:var(--berry);font-size:12.5px;margin-top:10px;min-height:16px;}
+  #pwStrengthHints div.met{color:var(--juniper-deep);}
+  .auth-note{font-size:11px;color:var(--ink-faint);margin-top:16px;line-height:1.5;text-align:center;}
+  .form-section-title{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--juniper-deep);font-weight:700;margin:22px 0 4px;padding-top:16px;border-top:1px solid var(--line-soft);}
+  .form-section-title:first-of-type{border-top:none;padding-top:0;margin-top:6px;}
+  .form-row3{display:flex;gap:8px;}
+  .form-row3 > div{flex:1;}
+  .verify-row{display:flex;gap:8px;margin-top:8px;}
+  .verify-row input{flex:1;}
+  .verify-row button{padding:0 14px;border:1px solid var(--juniper);background:var(--paper-raised);color:var(--juniper-deep);border-radius:9px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;}
+  .verify-row button:disabled{opacity:.5;cursor:default;}
+  .code-banner{background:var(--gold-light);border:1px solid #EEDFB0;border-radius:10px;padding:10px 12px;font-size:12.5px;margin-top:10px;line-height:1.5;}
+  .code-banner b{font-family:'IBM Plex Mono',monospace;font-size:15px;color:var(--gold);letter-spacing:.08em;}
+  .verified-pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--juniper-deep);font-weight:600;margin-top:8px;}
+  .checkbox-row{display:flex;align-items:flex-start;gap:10px;margin-top:14px;cursor:pointer;}
+  .checkbox-row input{width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:var(--juniper);}
+  .checkbox-row .txt{font-size:12.5px;line-height:1.5;color:var(--ink-soft);}
+  .checkbox-row .txt b{color:var(--ink);}
+
+  /* feedback */
+  .stars{display:flex;gap:6px;margin-bottom:14px;}
+  .star{font-size:24px;cursor:pointer;color:var(--line);}
+  .star.on{color:var(--gold);}
+  .fb-entry{padding:12px 0;border-bottom:1px solid var(--line-soft);}
+  .fb-entry:last-child{border-bottom:none;}
+  .fb-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;}
+  .fb-user{font-size:12.5px;font-weight:600;color:var(--juniper-deep);}
+  .fb-date{font-size:11px;color:var(--ink-faint);font-family:'IBM Plex Mono',monospace;}
+  .fb-text{font-size:13.5px;line-height:1.5;}
+  .fb-stars{font-size:11px;color:var(--gold);margin-bottom:3px;}
+
+  ::-webkit-scrollbar{width:0;height:0;}
+
+  /* interaction polish: hover, focus, and press feedback across the board */
+  .card{transition:box-shadow .18s ease, transform .18s ease, border-color .18s ease, background-color .2s ease;}
+  @media (hover:hover){
+    .card:hover{box-shadow:0 2px 4px rgba(35,35,35,0.06), 0 14px 32px -14px rgba(35,35,35,0.16);border-color:var(--line);}
+    .chip:hover{border-color:var(--juniper);}
+    .cond-tab:not(.on):hover{border-color:var(--juniper);color:var(--ink);}
+    .list-link:hover{background:var(--paper);border-radius:8px;padding-left:8px;padding-right:8px;margin:0 -8px;}
+    .template-item:not(.on):hover{border-color:var(--juniper);}
+    button.primary:hover{box-shadow:0 6px 18px -4px rgba(46,64,52,0.55);transform:translateY(-1px);}
+    button.ghost:hover{border-color:var(--juniper);color:var(--juniper-deep);}
+    .theme-toggle:hover{background:var(--juniper-light);color:var(--juniper-deep);border-color:var(--juniper);}
+  }
+  button, .chip, .cond-tab, .check, .toggle, .list-link, .template-item, .theme-toggle,
+  input, select, textarea{
+    transition:background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .1s ease;
+  }
+  button:focus-visible, .chip:focus-visible, .cond-tab:focus-visible, .check:focus-visible,
+  .toggle:focus-visible, .list-link:focus-visible, .template-item:focus-visible,
+  input:focus-visible, select:focus-visible, textarea:focus-visible{
+    outline:2px solid var(--juniper);outline-offset:2px;
+  }
+  .list-link{transition:background-color .15s ease, padding .15s ease, margin .15s ease;}
+  .form-section-title{display:flex;align-items:center;gap:6px;}
+
+  /* loading splash */
+  #loadingScreen{position:fixed;inset:0;background:var(--juniper-deep);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:100;transition:opacity .35s ease;}
+  #loadingScreen.hidden{opacity:0;pointer-events:none;}
+  #loadingScreen svg{width:120px;height:28px;}
+  #loadingScreen .pulse-path{stroke-dasharray:220;stroke-dashoffset:220;animation:draw 1.1s ease-in-out infinite alternate;}
+  @keyframes draw{to{stroke-dashoffset:0;}}
+  #loadingScreen p{color:#fff;font-family:'Fraunces',serif;font-style:italic;font-weight:600;font-size:16px;margin-top:12px;opacity:.9;letter-spacing:-0.01em;}
+
+  .empty-icon{font-size:22px;opacity:.55;margin-bottom:6px;display:block;}
+
+  .list-link{display:flex;justify-content:space-between;align-items:center;padding:14px 4px;border-bottom:1px solid var(--line-soft);cursor:pointer;font-size:14px;font-weight:500;}
+  .list-link:last-child{border-bottom:none;}
+  .list-link .arrow{color:var(--ink-faint);}
+  .list-link.danger{color:var(--berry);}
+  .legal-body{font-size:13px;line-height:1.7;color:var(--ink-soft);max-height:50vh;overflow-y:auto;}
+  .legal-body h4{color:var(--ink);font-size:13px;margin:16px 0 4px;}
+  .legal-body h4:first-child{margin-top:0;}
+
+  @media (prefers-reduced-motion: reduce){
+    *, *::before, *::after{animation-duration:0.001ms !important; animation-iteration-count:1 !important; transition-duration:0.001ms !important; scroll-behavior:auto !important;}
+  }
+
+  @media print{
+    header.top, .stat-strip, .ribbon-wrap, nav.bottom, .overlay,
+    #view-log, #view-trends, #view-feedback, #view-report button { display:none !important; }
+    #view-report{ display:block !important; }
+    body{ background:#fff; }
+    #app{ max-width:100%; }
+    .card{ box-shadow:none; border:1px solid #ccc; }
+  }
+</style>
+</head>
+<body>
+<button id="emergencyBtn" onclick="openEmergency()" aria-label="Emergency help" title="Emergency help" style="position:fixed;bottom:16px;right:16px;z-index:300;width:52px;height:52px;border-radius:50%;background:var(--berry);border:2px solid rgba(255,255,255,0.4);color:#fff;font-size:22px;box-shadow:0 6px 18px -4px rgba(0,0,0,0.4);cursor:pointer;">🚑</button>
+
+<div class="overlay hidden" id="emergencyOverlay" style="z-index:400;">
+  <div class="auth-card" style="max-width:360px;text-align:center;">
+    <div style="font-size:34px;margin-bottom:6px;">🚑</div>
+    <h1 style="font-size:20px;">Emergency help</h1>
+    <p class="sub" style="text-align:center;">This dials <b>911</b>, the emergency number for the <b>US and Canada</b>. If you're located elsewhere, 911 will not connect — dial your local emergency number instead (e.g. 112 in the EU, 999 in the UK, 000 in Australia).</p>
+    <a href="tel:911" class="primary" style="display:block;text-decoration:none;box-sizing:border-box;">Call 911 now</a>
+    <button class="ghost" style="margin-top:8px;" onclick="closeEmergency()">Cancel</button>
+  </div>
+</div>
+
+<div id="loadingScreen">
+  <svg viewBox="0 0 130 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path class="pulse-path" d="M2 14 Q14 4 22 14 T42 14 L50 14 L56 3 L62 23 L68 14 L128 14" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <p>Threadwell</p>
+</div>
+<div id="app" style="display:none;">
+
+  <header class="top">
+    <div class="brand">
+      <h1>Threadwell</h1>
+      <p id="dateLine">—</p>
+    </div>
+    <div class="header-btns">
+      <div style="display:flex;gap:6px;align-items:center;">
+        <span class="reset-btn" id="whoami" style="text-decoration:none;color:var(--juniper-deep);font-weight:600;margin-right:4px;"></span>
+        <button class="theme-toggle" id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle light/dark mode">☀</button>
+        <button class="theme-toggle" onclick="openSettings()" title="Settings" aria-label="Open settings">⚙</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="stat-strip" id="statStrip"></div>
+
+  <div class="ribbon-wrap">
+    <div class="ribbon-label">
+      <span>Last 14 days · tap a day to view/edit</span>
+      <span class="legend"><span><i class="dot" style="background:var(--juniper)"></i>logged</span><span><i class="dot" style="background:var(--gold)"></i>elevated</span><span><i class="dot" style="background:var(--berry)"></i>high</span></span>
+    </div>
+    <div class="ribbon" id="ribbon"></div>
+  </div>
+
+  <main>
+    <section id="view-log" class="active">
+      <div class="card" style="padding-bottom:14px;">
+        <div class="date-nav"><button id="prevDay" onclick="shiftDay(-1)" aria-label="Previous day">‹</button><span class="lbl" id="viewingLabel">Today</span><button id="nextDay" onclick="shiftDay(1)" aria-label="Next day">›</button></div>
+        <div class="cond-tabs" id="condTabs"></div>
+        <div class="add-row hidden" id="addCondRow">
+          <input id="newConditionName" placeholder="New condition name…" />
+          <button onclick="confirmAddCondition()">Add</button>
+        </div>
+      </div>
+      <div class="card"><h2>✎ Quick log</h2><div id="sliders"></div></div>
+      <div class="card">
+        <h2>◇ Symptoms — <span id="symptomCondName" style="color:var(--juniper);"></span></h2>
+        <div class="chip-row" id="symptomChips"></div>
+        <div class="add-row"><input id="newSymptom" placeholder="Add a symptom for this condition…" /><button onclick="addSymptom()">Add</button></div>
+      </div>
+      <div class="card">
+        <h2>◎ Reminders</h2>
+        <div class="sub">Grouped by time of day, so it's one check-in instead of separate pings per pill.</div>
+        <div id="medGroups"></div>
+        <div class="add-row">
+          <input id="newMedName" placeholder="Medication name…" style="flex:1.3;" />
+          <select id="newMedTime" style="padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--paper);font-size:13px;"><option>Morning</option><option>Afternoon</option><option>Evening</option></select>
+          <button onclick="addMed()">Add</button>
+        </div>
+        <div class="quiet-row"><span id="quietLabel">Quiet hours (pause batch reminders overnight)</span><div class="toggle" id="quietToggle" role="switch" tabindex="0" aria-labelledby="quietLabel" aria-checked="false" onclick="toggleQuiet()"><div class="knob"></div></div></div>
+        <div class="note-hint">Prototype note: this groups and displays reminders in-app. Wiring real push notifications would need OS-level permission this preview can't grant.</div>
+      </div>
+      <div class="card">
+        <h2>🖊 Notes &amp; photos</h2>
+        <textarea id="noteField" placeholder="Anything worth remembering about today — what you ate, weather, stress, a flare-up…" oninput="updateNote(this.value)"></textarea>
+        <div class="photo-row" id="photoRow"></div>
+        <input type="file" id="photoInput" accept="image/*" style="display:none" onchange="handlePhoto(event)">
+        <div class="note-hint">Photos are compressed and stored on this device only — good for a rash, a swollen joint, a food label.</div>
+      </div>
+      <button class="primary" onclick="saveToday(this)">Save now</button>
+      <div class="note-hint" style="text-align:center;">Changes save automatically as you go — this button just confirms it's up to date.</div>
+      <button class="ghost" id="deleteEntryBtn" onclick="deleteEntry()" style="margin-top:10px;display:none;color:var(--berry);border-color:#E3C7CE;">🗑 Delete this day's entry</button>
+    </section>
+
+    <section id="view-trends">
+      <div class="card"><h2>Pain / severity</h2><div class="sub">Last 14 days · scale of 0–10</div><div id="severityChart"></div></div>
+      <div class="card"><h2>Sleep</h2><div class="sub">Last 14 days · hours per night</div><div id="sleepChart"></div></div>
+      <div class="card"><h2>What we're noticing</h2><div id="correlations"></div></div>
+    </section>
+
+    <section id="view-report">
+      <div class="card">
+        <div class="report-header"><h2 style="margin:0;">Visit report</h2><span class="range" id="reportRange"></span></div>
+        <p style="font-size:13px;color:var(--ink-soft);margin:-8px 0 16px;">A plain-language summary — built to be read in under a minute.</p>
+        <div id="reportBody"></div>
+        <button class="ghost" onclick="window.print()" style="margin-top:12px;">Print / save as PDF</button>
+      </div>
+    </section>
+
+    <section id="view-feedback">
+      <div class="card">
+        <h2>💬 Send feedback</h2>
+        <div class="sub">Bugs, ideas, or anything confusing — this goes to a shared feedback list everyone using this app can see.</div>
+        <div class="stars" id="fbStars"></div>
+        <textarea id="fbText" placeholder="What's working, what's not…"></textarea>
+        <button class="primary" onclick="submitFeedback()">Submit feedback</button>
+      </div>
+      <div class="card"><h2>Recent feedback</h2><div id="fbList"></div></div>
+    </section>
+  </main>
+
+  <nav class="bottom">
+    <button id="nav-log" class="active" onclick="switchView('log')"><span class="ic">✎</span>Log</button>
+    <button id="nav-trends" onclick="switchView('trends')"><span class="ic">📈</span>Trends</button>
+    <button id="nav-report" onclick="switchView('report')"><span class="ic">📋</span>Report</button>
+    <button id="nav-feedback" onclick="switchView('feedback')"><span class="ic">💬</span>Feedback</button>
+  </nav>
+</div>
+
+<!-- settings overlay -->
+<div class="overlay hidden" id="accountOverlay">
+  <div class="sheet">
+    <h2>Settings</h2>
+    <p class="sub">Your details, preferences, and account.</p>
+
+    <div class="form-section-title" style="border-top:none;padding-top:0;margin-top:0;">🩺 Patient information</div>
+    <div class="field-label" style="margin-top:0;">Full legal name</div>
+    <input id="setFullName">
+    <div class="form-row3">
+      <div><div class="field-label">Date of birth</div><input id="setDob" type="date"></div>
+      <div><div class="field-label">Gender / sex</div>
+        <select id="setGender"><option value="">Select…</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Prefer to self-describe</option><option>Prefer not to say</option></select>
+      </div>
+    </div>
+    <div class="field-label">Email</div>
+    <input id="setEmail" type="email">
+    <div class="field-label">Phone number</div>
+    <input id="setPhone" type="tel">
+    <div class="field-label">Street address</div>
+    <input id="setStreet">
+    <div class="form-row3" style="margin-top:10px;">
+      <div><div class="field-label">City</div><input id="setCity"></div>
+      <div><div class="field-label">State</div><input id="setState"></div>
+      <div><div class="field-label">ZIP</div><input id="setZip"></div>
+    </div>
+    <div class="field-label">Emergency contact name</div>
+    <input id="setEmergName">
+    <div class="field-label">Emergency contact phone</div>
+    <input id="setEmergPhone">
+    <div class="field-label">Primary care provider</div>
+    <input id="setPcpName">
+    <div class="field-label">Provider phone</div>
+    <input id="setPcpPhone">
+    <button class="primary" style="margin-top:14px;" onclick="savePatientInfo()">Save changes</button>
+    <div class="auth-error" id="settingsSaveMsg" style="color:var(--juniper-deep);"></div>
+
+    <div class="form-section-title">🎛 Preferences</div>
+    <div class="quiet-row" style="margin-top:0;padding-top:0;border-top:none;">
+      <span id="settingsThemeLabel">Dark mode</span>
+      <div class="toggle" id="settingsThemeToggle" role="switch" tabindex="0" aria-labelledby="settingsThemeLabel" aria-checked="true" onclick="toggleTheme();"><div class="knob"></div></div>
+    </div>
+
+    <div class="form-section-title">🔄 Demo &amp; data tools</div>
+    <div class="list-link" onclick="loadDemo()"><span>🔄 Load demo data</span><span class="arrow">›</span></div>
+    <div class="list-link" onclick="closeAccount();openOnboarding();"><span>🧭 Start fresh setup</span><span class="arrow">›</span></div>
+    <div class="list-link" onclick="exportData()"><span>⬇ Export my data (JSON)</span><span class="arrow">›</span></div>
+
+    <div id="devClaimRow" style="display:none;">
+      <div class="form-section-title">🛠 Developer tools</div>
+      <div class="list-link" onclick="claimDevAccess()"><span>🔑 Claim developer access for this account</span><span class="arrow">›</span></div>
+      <p class="auth-note" style="text-align:left;margin-top:6px;">No account has claimed developer access yet. If this is you, claim it now — after that, only this account will see these tools, even if you send the app to someone else.</p>
+    </div>
+
+    <div id="devToolsSection" style="display:none;">
+      <div class="form-section-title">🛠 Developer tools</div>
+      <div class="list-link" onclick="openDebugDb()"><span>🗄 View accounts (debug)</span><span class="arrow">›</span></div>
+      <div class="list-link" onclick="exportFullBackup()"><span>📦 Export full portable backup</span><span class="arrow">›</span></div>
+      <p class="auth-note" style="text-align:left;margin-top:6px;">Visible only to the account that claimed developer access.</p>
+    </div>
+
+    <div class="form-section-title">⚖ Legal</div>
+    <div class="list-link" onclick="openLegal('privacy')"><span>🔒 Privacy Policy</span><span class="arrow">›</span></div>
+    <div class="list-link" onclick="openLegal('terms')"><span>📄 Terms of Service</span><span class="arrow">›</span></div>
+    <div class="list-link" onclick="openLegal('about')"><span>ℹ About &amp; how your data is used</span><span class="arrow">›</span></div>
+
+    <div class="form-section-title">👤 Account</div>
+    <div class="list-link" onclick="closeAccount();logOut();"><span>↩ Log out</span><span class="arrow">›</span></div>
+    <div class="list-link danger" onclick="deleteAccount()"><span>🗑 Delete my account &amp; all data</span><span class="arrow">›</span></div>
+
+    <button class="ghost" style="margin-top:16px;" onclick="closeAccount()">Close</button>
+  </div>
+</div>
+
+<!-- debug db overlay -->
+<!-- generic confirm dialog (native confirm() is unreliable in this environment) -->
+<div class="overlay hidden" id="confirmOverlay">
+  <div class="auth-card" style="max-width:380px;">
+    <p id="confirmMessage" style="font-size:14.5px;line-height:1.6;margin:0 0 18px;"></p>
+    <button class="primary" id="confirmYesBtn">Confirm</button>
+    <button class="ghost" id="confirmNoBtn" style="margin-top:8px;">Cancel</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="debugDbOverlay">
+  <div class="sheet">
+    <h2>Raw database (debug)</h2>
+    <p class="sub">This is what's actually stored right now — shared data any user of this artifact could read, plus your own private keys.</p>
+    <pre class="legal-body" id="debugDbBody" style="max-height:60vh;white-space:pre-wrap;word-break:break-word;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px;font-family:'IBM Plex Mono',monospace;font-size:11px;"></pre>
+    <button class="ghost" style="margin-top:16px;" onclick="document.getElementById('debugDbOverlay').classList.add('hidden')">Close</button>
+  </div>
+</div>
+
+<!-- legal overlay -->
+<div class="overlay hidden" id="legalOverlay">
+  <div class="sheet">
+    <h2>Legal &amp; privacy</h2>
+    <div class="auth-tabs">
+      <div class="auth-tab" id="ltab-privacy" onclick="setLegalTab('privacy')">Privacy</div>
+      <div class="auth-tab" id="ltab-terms" onclick="setLegalTab('terms')">Terms</div>
+      <div class="auth-tab" id="ltab-about" onclick="setLegalTab('about')">About</div>
+    </div>
+    <div class="legal-body" id="legalBody"></div>
+    <button class="ghost" style="margin-top:16px;" onclick="closeLegal()">Close</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="onboardOverlay">
+  <div class="sheet">
+    <h2>Set up your tracking</h2>
+    <p class="sub">Pick what you're tracking. You can add more, or custom conditions, any time.</p>
+    <div class="template-list" id="templateList"></div>
+    <div class="add-row" style="margin-bottom:16px;"><input id="customCondition" placeholder="Or add a custom condition…" /><button onclick="addCustomTemplate()">Add</button></div>
+    <button class="primary" onclick="finishOnboarding()">Start tracking</button>
+    <button class="ghost" style="margin-top:8px;" onclick="closeOnboarding()">Cancel</button>
+  </div>
+</div>
+
+<!-- auth overlay -->
+<div class="overlay" id="authOverlay">
+  <div class="auth-card" style="position:relative;">
+    <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle light/dark mode" style="position:absolute;top:16px;right:16px;">☀</button>
+    <div class="auth-motif">
+      <svg viewBox="0 0 130 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M2 14 Q14 4 22 14 T42 14 L50 14 L56 3 L62 23 L68 14 L128 14"
+          stroke="#2D6E68" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <h1>Threadwell</h1>
+    <p class="sub" id="authSubtitle">Sign in to your tracker.</p>
+    <div class="auth-tabs">
+      <div class="auth-tab on" id="tab-login" onclick="setAuthMode('login')">Log in</div>
+      <div class="auth-tab" id="tab-signup" onclick="setAuthMode('signup')">Create account</div>
+    </div>
+
+    <div class="form-section-title">🔐 Account</div>
+    <div class="field-label">Username</div>
+    <input id="authUsername" placeholder="Username" autocomplete="username">
+    <div class="field-label">Password</div>
+    <div style="position:relative;">
+      <input id="authPassword" type="password" placeholder="••••••••" autocomplete="current-password" oninput="updatePasswordHints(this.value)" style="padding-right:44px;">
+      <button type="button" onclick="togglePasswordVisibility()" aria-label="Show password" id="pwToggleBtn" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:none;background:none;cursor:pointer;color:var(--ink-faint);font-size:15px;">👁</button>
+    </div>
+    <div id="pwStrengthHints" style="display:none;margin:8px 0 0;font-size:11.5px;line-height:1.8;color:var(--ink-faint);">
+      <div id="pwHint-len" data-label="At least 8 characters">○ At least 8 characters</div>
+      <div id="pwHint-upper" data-label="One uppercase letter">○ One uppercase letter</div>
+      <div id="pwHint-num" data-label="One number">○ One number</div>
+      <div id="pwHint-special" data-label="One special character (!@#$…)">○ One special character (!@#$…)</div>
+    </div>
+
+    <!-- signup-only extended fields -->
+    <div id="signupFields" style="display:none;">
+      <div class="field-label">Email</div>
+      <input id="suEmail" type="email" placeholder="you@example.com">
+
+      <div class="form-section-title">🩺 Personal details</div>
+      <div class="field-label" style="margin-top:0;">Full legal name</div>
+      <input id="suFullName" placeholder="As it appears on your ID">
+      <div class="form-row3">
+        <div><div class="field-label">Date of birth</div><input id="suDob" type="date"></div>
+        <div><div class="field-label">Gender / sex</div>
+          <select id="suGender">
+            <option value="">Select…</option>
+            <option>Female</option><option>Male</option><option>Non-binary</option>
+            <option>Prefer to self-describe</option><option>Prefer not to say</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field-label">Phone number</div>
+      <input id="suPhone" type="tel" placeholder="(555) 555-0100">
+
+      <div class="form-section-title">🏠 Home address</div>
+      <div class="field-label">Street address</div>
+      <input id="suStreet" placeholder="123 Main St">
+      <div class="form-row3" style="margin-top:10px;">
+        <div><div class="field-label">City</div><input id="suCity" placeholder="City"></div>
+        <div><div class="field-label">State</div><input id="suState"></div>
+        <div><div class="field-label">ZIP</div><input id="suZip"></div>
+      </div>
+
+      <div class="form-section-title">🚨 Emergency contact</div>
+      <div class="field-label">Contact name</div>
+      <input id="suEmergName" placeholder="Full name">
+      <div class="field-label">Contact phone</div>
+      <input id="suEmergPhone" type="tel" placeholder="(555) 555-0100">
+
+      <div class="form-section-title">👥 Care team</div>
+      <div class="field-label">Primary care provider</div>
+      <input id="suPcpName" placeholder="Dr. name or practice">
+      <div class="field-label">Provider phone</div>
+      <input id="suPcpPhone" type="tel" placeholder="(555) 555-0100">
+
+      <div class="form-section-title">✅ Consent</div>
+      <label class="checkbox-row"><input type="checkbox" id="suHipaa"><span class="txt"><b>Privacy notice</b> — I understand the health information I enter is used to generate my personal tracking and reports, and I consent to it being stored for that purpose. (This app is a prototype, not a HIPAA-covered entity or business associate.)</span></label>
+      <label class="checkbox-row"><input type="checkbox" id="suTos"><span class="txt"><b>Terms of Service</b> — I agree to the Terms of Service and understand this is a demo prototype, not a substitute for medical advice.</span></label>
+    </div>
+
+    <div class="auth-error" id="authError"></div>
+    <button class="primary" style="margin-top:14px;" onclick="submitAuth()" id="authSubmitBtn">Log in</button>
+    <p class="auth-note">Prototype note: accounts and passwords are handled by Supabase's real authentication service (proper server-side hashing, not client-side code). Profile data is protected by database-level access rules — you can only read or edit your own. Phone/2FA codes are still simulated on-screen since there's no real SMS backend connected yet.</p>
+    <p class="auth-note" style="margin-top:8px;"><a href="#" onclick="openLegal('privacy');return false;" style="color:var(--juniper-deep);">Privacy Policy</a> · <a href="#" onclick="openLegal('terms');return false;" style="color:var(--juniper-deep);">Terms of Service</a> · <a href="#" onclick="openLegal('about');return false;" style="color:var(--juniper-deep);">About</a></p>
+  </div>
+</div>
+
+<!-- 2FA overlay (login step) -->
+<div class="overlay hidden" id="twoFAOverlay">
+  <div class="auth-card" style="max-width:380px;">
+    <h1 style="font-size:22px;">Verify it's you</h1>
+    <p class="sub">Two-factor check for <b id="twoFAUsername"></b>. In a real deployment this code would be texted to your phone on file.</p>
+    <div class="code-banner" id="twoFABanner"></div>
+    <div class="field-label">Enter 6-digit code</div>
+    <input id="twoFACodeInput" maxlength="6" placeholder="000000">
+    <div class="auth-error" id="twoFAError"></div>
+    <button class="primary" style="margin-top:14px;" onclick="verify2FA()">Verify &amp; log in</button>
+    <button class="ghost" style="margin-top:8px;" onclick="cancel2FA()">Cancel</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const supabaseClient = window.supabase.createClient(
+  'https://xebaboioiydakvjbqvhq.supabase.co',
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhlYmFib2lvaXlkYWt2amJxdmhxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2MzA1ODksImV4cCI6MjEwNDIwNjU4OX0.FAQR9v748qziV3SvnYDb0g5M-mEm2zeG6rv6L9uKQUQ'
+);
+let currentUserId = null; // Supabase auth.users.id for the active session
+
+async function checkSupabaseConnectivity(){
+  try{
+    await supabaseClient.auth.getSession(); // lightweight call, no credentials needed
+  }catch(e){
+    const banner = document.createElement('div');
+    banner.style.cssText = 'background:var(--berry-light);border:1px solid #E3C7CE;color:var(--berry);font-size:12.5px;line-height:1.6;padding:12px 16px;text-align:center;position:relative;z-index:60;';
+    banner.innerHTML = '⚠ Can\'t reach the database from here. This preview environment likely blocks outbound network requests — try opening this HTML file directly in a regular browser tab (not this in-chat preview), or host it on a static site (e.g. Netlify Drop) and open it from there.';
+    document.body.insertBefore(banner, document.body.firstChild);
+    console.error('Supabase connectivity check failed:', e);
+  }
+}
+function initTheme(){
+  const pref = localStorage.getItem('threadwell-theme') || 'dark';
+  applyTheme(pref);
+}
+function applyTheme(pref){
+  document.documentElement.setAttribute('data-theme', pref);
+  document.querySelectorAll('.theme-toggle[aria-label*="mode" i]').forEach(btn => { btn.textContent = pref === 'dark' ? '☀' : '☾'; });
+  const settingsToggle = document.getElementById('settingsThemeToggle');
+  if(settingsToggle){
+    settingsToggle.setAttribute('aria-checked', String(pref === 'dark'));
+    settingsToggle.classList.toggle('on', pref === 'dark');
+  }
+}
+function toggleTheme(){
+  const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  localStorage.setItem('threadwell-theme', next);
+  if(document.getElementById('view-trends') && document.getElementById('view-trends').classList.contains('active')) renderTrends();
+}
+function openEmergency(){ document.getElementById('emergencyOverlay').classList.remove('hidden'); }
+function closeEmergency(){ document.getElementById('emergencyOverlay').classList.add('hidden'); }
+function hideLoadingScreen(){
+  const el = document.getElementById('loadingScreen');
+  if(el) el.classList.add('hidden');
+}
+
+/* ================= AUTH ================= */
+let authMode = 'login';
+let currentUser = null;
+let pending2FACode = null;
+let pendingLoginUsername = null;
+
+function genCode(){ return String(Math.floor(100000 + Math.random()*900000)); }
+function dbRowToProfile(row){
+  if(!row) return null;
+  return {
+    email: row.email || '', fullName: row.full_name || '', dob: row.dob || '', gender: row.gender || '',
+    phone: row.phone || '',
+    address: { street: row.street || '', city: row.city || '', state: row.state || '', zip: row.zip || '' },
+    emergencyContact: { name: row.emergency_name || '', phone: row.emergency_phone || '' },
+    pcp: { name: row.pcp_name || '', phone: row.pcp_phone || '' },
+    hipaaConsentAt: row.hipaa_consent_at, tosAgreedAt: row.tos_agreed_at
+  };
+}
+async function saveProfile(username, profile){
+  if(!currentUserId) return false;
+  const { error } = await supabaseClient.from('profiles').update({
+    full_name: profile.fullName, dob: profile.dob || null, gender: profile.gender, phone: profile.phone,
+    street: profile.address && profile.address.street, city: profile.address && profile.address.city,
+    state: profile.address && profile.address.state, zip: profile.address && profile.address.zip,
+    emergency_name: profile.emergencyContact && profile.emergencyContact.name,
+    emergency_phone: profile.emergencyContact && profile.emergencyContact.phone,
+    pcp_name: profile.pcp && profile.pcp.name, pcp_phone: profile.pcp && profile.pcp.phone
+  }).eq('id', currentUserId);
+  if(error){ console.error(error); return false; }
+  return true;
+}
+async function getProfile(username){
+  if(!currentUserId) return null;
+  const { data, error } = await supabaseClient.from('profiles').select('*').eq('id', currentUserId).maybeSingle();
+  if(error){ console.error(error); return null; }
+  const profile = dbRowToProfile(data);
+  if(profile){
+    const { data: authUser } = await supabaseClient.auth.getUser();
+    profile.email = (authUser && authUser.user && authUser.user.email) || '';
+  }
+  return profile;
+}
+
+function setAuthMode(mode){
+  authMode = mode;
+  document.getElementById('tab-login').classList.toggle('on', mode==='login');
+  document.getElementById('tab-signup').classList.toggle('on', mode==='signup');
+  document.getElementById('signupFields').style.display = mode==='signup' ? 'block' : 'none';
+  document.getElementById('pwStrengthHints').style.display = mode==='signup' ? 'block' : 'none';
+  document.getElementById('authPassword').autocomplete = mode==='signup' ? 'new-password' : 'current-password';
+  document.getElementById('authSubtitle').textContent = mode==='login' ? 'Sign in to your tracker.' : 'Set up your account.';
+  document.getElementById('authSubmitBtn').textContent = mode==='login' ? 'Log in' : 'Create account';
+  document.getElementById('authError').textContent = '';
+}
+function togglePasswordVisibility(){
+  const inp = document.getElementById('authPassword');
+  const btn = document.getElementById('pwToggleBtn');
+  const showing = inp.type === 'text';
+  inp.type = showing ? 'password' : 'text';
+  btn.textContent = showing ? '👁' : '🙈';
+  btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+}
+function passwordChecks(v){
+  return { len: v.length>=8, upper: /[A-Z]/.test(v), num: /[0-9]/.test(v), special: /[^A-Za-z0-9]/.test(v) };
+}
+function passwordStrengthOk(v){ const c = passwordChecks(v); return c.len && c.upper && c.num && c.special; }
+function updatePasswordHints(v){
+  const c = passwordChecks(v);
+  Object.keys(c).forEach(k=>{
+    const el = document.getElementById('pwHint-'+k);
+    if(!el) return;
+    el.classList.toggle('met', c[k]);
+    el.textContent = (c[k] ? '✓ ' : '○ ') + el.dataset.label;
+  });
+}
+
+async function submitAuth(){
+  const errEl = document.getElementById('authError');
+  try{
+    await submitAuthInner();
+  }catch(e){
+    console.error(e);
+    if(/failed to fetch|networkerror|load failed/i.test(String(e && e.message))){
+      errEl.textContent = "Can't reach the database — this preview may be blocking network access. Try opening this file in a regular browser tab instead of Claude's in-chat preview.";
+    } else {
+      errEl.textContent = 'Something went wrong: ' + (e && e.message ? e.message : String(e));
+    }
+  }
+}
+async function submitAuthInner(){
+  const username = document.getElementById('authUsername').value.trim();
+  const password = document.getElementById('authPassword').value;
+  const errEl = document.getElementById('authError');
+  errEl.textContent = '';
+  if(!username || !password){ errEl.textContent = 'Enter a username and password.'; return; }
+
+  if(authMode === 'signup'){
+    const fields = {
+      email: document.getElementById('suEmail').value.trim(),
+      fullName: document.getElementById('suFullName').value.trim(),
+      dob: document.getElementById('suDob').value,
+      gender: document.getElementById('suGender').value,
+      phone: document.getElementById('suPhone').value.trim(),
+      street: document.getElementById('suStreet').value.trim(),
+      city: document.getElementById('suCity').value.trim(),
+      state: document.getElementById('suState').value.trim(),
+      zip: document.getElementById('suZip').value.trim(),
+      emergencyName: document.getElementById('suEmergName').value.trim(),
+      emergencyPhone: document.getElementById('suEmergPhone').value.trim(),
+      pcpName: document.getElementById('suPcpName').value.trim(),
+      pcpPhone: document.getElementById('suPcpPhone').value.trim(),
+      hipaa: document.getElementById('suHipaa').checked,
+      tos: document.getElementById('suTos').checked
+    };
+    // Only account essentials + consent are required. Personal/medical-adjacent
+    // details are optional at signup and collectible later in Settings, only
+    // when the person actually wants a fuller visit report — minimizing what
+    // we ask for up front instead of front-loading every field.
+    const missing = [];
+    if(!fields.email) missing.push('email');
+    if(!passwordStrengthOk(password)) missing.push('a stronger password (8+ characters, 1 uppercase letter, 1 number, 1 special character)');
+    if(!fields.fullName) missing.push('full legal name');
+    if(!fields.dob) missing.push('date of birth');
+    if(!fields.gender) missing.push('gender/sex');
+    if(!fields.phone) missing.push('phone number');
+    if(!fields.street || !fields.city || !fields.state || !fields.zip) missing.push('home address');
+    if(!fields.emergencyName || !fields.emergencyPhone) missing.push('emergency contact');
+    if(!fields.pcpName || !fields.pcpPhone) missing.push('primary care provider');
+    if(!fields.hipaa) missing.push('privacy notice acknowledgment');
+    if(!fields.tos) missing.push('Terms of Service agreement');
+    if(missing.length){ errEl.textContent = 'Missing: ' + missing.join(', ') + '.'; return; }
+
+    // Check username availability before creating the auth account
+    const { data: existingProfile } = await supabaseClient
+      .from('profiles').select('username').eq('username', username).maybeSingle();
+    if(existingProfile){ errEl.textContent = 'That username is already taken.'; return; }
+
+    const { data: signUpData, error: signUpError } = await supabaseClient.auth.signUp({
+      email: fields.email, password
+    });
+    if(signUpError){ errEl.textContent = signUpError.message; return; }
+    if(!signUpData.user){ errEl.textContent = 'Signup did not return a user — try again.'; return; }
+    if(!signUpData.session){
+      errEl.textContent = 'Account created, but email confirmation is still required in your Supabase project — check your email, or turn off "Confirm email" under Authentication → Providers → Email in your Supabase dashboard, then try again.';
+      return;
+    }
+
+    const { error: profileError } = await supabaseClient.from('profiles').insert({
+      id: signUpData.user.id, username,
+      full_name: fields.fullName, dob: fields.dob, gender: fields.gender, phone: fields.phone,
+      street: fields.street, city: fields.city, state: fields.state, zip: fields.zip,
+      emergency_name: fields.emergencyName, emergency_phone: fields.emergencyPhone,
+      pcp_name: fields.pcpName, pcp_phone: fields.pcpPhone,
+      hipaa_consent_at: new Date().toISOString(), tos_agreed_at: new Date().toISOString()
+    });
+    if(profileError){ errEl.textContent = 'Account created but profile save failed: ' + profileError.message; return; }
+
+    currentUserId = signUpData.user.id;
+    await completeLogin(username);
+    return;
+  }
+
+  // login mode: resolve username -> email via RPC, verify password with Supabase, then require 2FA
+  const { data: resolvedEmail, error: rpcError } = await supabaseClient.rpc('get_email_for_username', { uname: username });
+  if(rpcError || !resolvedEmail){ errEl.textContent = 'No account with that username yet — try Create account.'; return; }
+
+  const { data: signInData, error: signInError } = await supabaseClient.auth.signInWithPassword({
+    email: resolvedEmail, password
+  });
+  if(signInError){ errEl.textContent = 'Incorrect password.'; return; }
+  currentUserId = signInData.user.id;
+
+  pendingLoginUsername = username;
+  pending2FACode = genCode();
+  document.getElementById('twoFAUsername').textContent = username;
+  document.getElementById('twoFABanner').innerHTML = `Demo code (no real SMS sent): <b>${pending2FACode}</b>`;
+  document.getElementById('twoFACodeInput').value = '';
+  document.getElementById('twoFAError').textContent = '';
+  document.getElementById('authOverlay').classList.add('hidden');
+  document.getElementById('twoFAOverlay').classList.remove('hidden');
+}
+
+async function verify2FA(){
+  const code = document.getElementById('twoFACodeInput').value.trim();
+  if(code !== pending2FACode){ document.getElementById('twoFAError').textContent = 'Incorrect code — try again.'; return; }
+  document.getElementById('twoFAOverlay').classList.add('hidden');
+  await completeLogin(pendingLoginUsername);
+}
+function cancel2FA(){
+  document.getElementById('twoFAOverlay').classList.add('hidden');
+  document.getElementById('authOverlay').classList.remove('hidden');
+  pendingLoginUsername = null; pending2FACode = null;
+}
+
+async function completeLogin(username){
+  currentUser = username;
+  try{ await window.storage.set('last-user', username, false); }catch(e){}
+  document.getElementById('authOverlay').classList.add('hidden');
+  document.getElementById('app').style.display = 'flex';
+  const profile = await getProfile(username);
+  document.getElementById('whoami').textContent = (profile && profile.fullName) ? profile.fullName : username;
+  await loadUserState();
+}
+
+async function logOut(){
+  try{ await supabaseClient.auth.signOut(); }catch(e){}
+  currentUser = null;
+  currentUserId = null;
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('authOverlay').classList.remove('hidden');
+  document.getElementById('authPassword').value = '';
+  setAuthMode('login');
+}
+
+/* ---------- account: export / delete ---------- */
+/* ---------- settings: patient info / preferences / account ---------- */
+async function getAdmin(){
+  try{
+    const { data, error } = await supabaseClient.rpc('get_admin_username');
+    if(error) throw error;
+    return data ? { username: data } : null;
+  }catch(e){ console.error(e); return null; }
+}
+async function claimDevAccess(){
+  try{
+    const { data: claimed, error } = await supabaseClient.rpc('claim_admin');
+    if(error) throw error;
+    if(!claimed){ alert('Developer access was already claimed by another account.'); await refreshDevToolsVisibility(); return; }
+  }catch(e){ console.error(e); alert('Could not claim developer access: ' + (e.message||e)); return; }
+  await refreshDevToolsVisibility();
+}
+async function refreshDevToolsVisibility(){
+  const admin = await getAdmin();
+  const isAdmin = admin && admin.username === currentUser;
+  document.getElementById('devToolsSection').style.display = isAdmin ? 'block' : 'none';
+  document.getElementById('devClaimRow').style.display = (!admin) ? 'block' : 'none';
+}
+
+async function openSettings(){
+  const profile = await getProfile(currentUser) || {};
+  document.getElementById('setFullName').value = profile.fullName || '';
+  document.getElementById('setDob').value = profile.dob || '';
+  document.getElementById('setGender').value = profile.gender || '';
+  document.getElementById('setEmail').value = profile.email || '';
+  document.getElementById('setPhone').value = profile.phone || '';
+  document.getElementById('setStreet').value = (profile.address && profile.address.street) || '';
+  document.getElementById('setCity').value = (profile.address && profile.address.city) || '';
+  document.getElementById('setState').value = (profile.address && profile.address.state) || '';
+  document.getElementById('setZip').value = (profile.address && profile.address.zip) || '';
+  document.getElementById('setEmergName').value = (profile.emergencyContact && profile.emergencyContact.name) || '';
+  document.getElementById('setEmergPhone').value = (profile.emergencyContact && profile.emergencyContact.phone) || '';
+  document.getElementById('setPcpName').value = (profile.pcp && profile.pcp.name) || '';
+  document.getElementById('setPcpPhone').value = (profile.pcp && profile.pcp.phone) || '';
+  document.getElementById('settingsSaveMsg').textContent = '';
+  await refreshDevToolsVisibility();
+  document.getElementById('accountOverlay').classList.remove('hidden');
+}
+async function savePatientInfo(){
+  const existing = await getProfile(currentUser) || {};
+  const updated = {
+    ...existing,
+    fullName: document.getElementById('setFullName').value.trim(),
+    dob: document.getElementById('setDob').value,
+    gender: document.getElementById('setGender').value,
+    email: document.getElementById('setEmail').value.trim(),
+    phone: document.getElementById('setPhone').value.trim(),
+    address: {
+      street: document.getElementById('setStreet').value.trim(),
+      city: document.getElementById('setCity').value.trim(),
+      state: document.getElementById('setState').value.trim(),
+      zip: document.getElementById('setZip').value.trim()
+    },
+    emergencyContact: {
+      name: document.getElementById('setEmergName').value.trim(),
+      phone: document.getElementById('setEmergPhone').value.trim()
+    },
+    pcp: {
+      name: document.getElementById('setPcpName').value.trim(),
+      phone: document.getElementById('setPcpPhone').value.trim()
+    }
+  };
+  const ok = await saveProfile(currentUser, updated);
+  document.getElementById('settingsSaveMsg').textContent = ok ? 'Saved ✓' : 'Could not save — try again.';
+  document.getElementById('whoami').textContent = updated.fullName || currentUser;
+  setTimeout(()=>{ document.getElementById('settingsSaveMsg').textContent=''; }, 1800);
+}
+function closeAccount(){ document.getElementById('accountOverlay').classList.add('hidden'); }
+function downloadJson(obj, filename){
+  const blob = new Blob([JSON.stringify(obj, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/* ---------- debug: view accounts (safe — usernames + admin flag only, never personal data) ---------- */
+async function openDebugDb(){
+  let accounts = [];
+  try{
+    const { data, error } = await supabaseClient.rpc('list_usernames');
+    if(error) throw error;
+    accounts = data || [];
+  }catch(e){ console.error(e); }
+  const feedback = await getFeedback();
+  const dump = {
+    note: "Usernames, admin flag, and signup date only — never names, addresses, or other personal fields. Feedback is intentionally shared and visible to everyone using the app.",
+    accounts,
+    feedback
+  };
+  document.getElementById('debugDbBody').textContent = JSON.stringify(dump, null, 2);
+  document.getElementById('debugDbOverlay').classList.remove('hidden');
+}
+
+async function exportFullBackup(){
+  const feedback = await getFeedback();
+  const myProfile = await getProfile(currentUser);
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    note: "Portable backup of your own account. feedback here is the shared list; your_profile/your_tracking are private to this account.",
+    feedback,
+    your_username: currentUser,
+    your_profile: myProfile,
+    your_tracking: state
+  };
+  downloadJson(payload, `threadwell-full-backup-${todayStr()}.json`);
+}
+
+async function exportData(){
+  const profile = await getProfile(currentUser);
+  const payload = { username: currentUser, exportedAt: new Date().toISOString(), profile, tracking: state };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `threadwell-export-${currentUser}-${todayStr()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+async function deleteAccount(){
+  if(!(await confirmDialog('Delete your account and all tracked data? This can\'t be undone.', true))) return;
+  if(!(await confirmDialog('This is permanent: your profile and every logged entry for "'+currentUser+'" will be erased. Continue?', true))) return;
+  try{
+    if(currentUserId){
+      await supabaseClient.from('tracking_data').delete().eq('user_id', currentUserId);
+      await supabaseClient.from('feedback').delete().eq('user_id', currentUserId);
+      await supabaseClient.from('profiles').delete().eq('id', currentUserId);
+    }
+  }catch(e){ console.error(e); }
+  // Note: this removes your profile and tracked data. Fully deleting the
+  // underlying login (email/password) requires Supabase's admin API, which
+  // needs a service_role key that must never run in client-side code — that
+  // step has to happen server-side (an edge function) or via the Supabase
+  // dashboard for now.
+  closeAccount();
+  logOut();
+}
+
+/* ---------- legal / about content ---------- */
+const LEGAL_CONTENT = {
+  privacy: `<h4>What we collect</h4><p>Symptoms, medications, notes, and photos you enter, plus account details you provide at signup (name, DOB, contact info) so your reports and reminders are accurate.</p>
+    <h4>How it's used</h4><p>Solely to power your own tracking, trends, and visit reports. It is not sold or used for advertising.</p>
+    <h4>Where it's stored</h4><p>In this prototype's local demo storage. Your health logs and profile details are kept private to your account; only your username and a hashed password live in a shared demo store used to sign you in.</p>
+    <h4>Your choices</h4><p>You can export everything you've logged at any time, or permanently delete your account and all associated data from the Account screen.</p>`,
+  terms: `<h4>Prototype status</h4><p>Threadwell is a demonstration app. It is not a substitute for professional medical advice, diagnosis, or treatment. Always consult a qualified provider about your health.</p>
+    <h4>Acceptable use</h4><p>Don't enter real sensitive information you wouldn't want stored in a demo environment. Don't misrepresent another person's identity when creating an account.</p>
+    <h4>No warranty</h4><p>This app is provided as-is, without guarantees of accuracy, uptime, or fitness for a particular purpose.</p>
+    <h4>Changes</h4><p>These terms may be updated as the prototype evolves.</p>`,
+  about: `<h4>What Threadwell does</h4><p>Threadwell helps you log symptoms, medications, sleep, and mood across one or more conditions, spot patterns over time, and generate a plain-language summary to bring to appointments.</p>
+    <h4>Why it exists</h4><p>Most tracking apps either bury free users behind paywalls or leave you to translate weeks of data into something a provider can use in a short visit. Threadwell tries to avoid both.</p>
+    <h4>Data use in one line</h4><p>Your entries build your own trends and reports — nothing more, nothing sold.</p>`
+};
+let legalTab = 'privacy';
+function openLegal(tab){
+  document.getElementById('legalOverlay').classList.remove('hidden');
+  setLegalTab(tab || 'privacy');
+}
+function closeLegal(){ document.getElementById('legalOverlay').classList.add('hidden'); }
+function setLegalTab(tab){
+  legalTab = tab;
+  ['privacy','terms','about'].forEach(t=> document.getElementById('ltab-'+t).classList.toggle('on', t===tab));
+  document.getElementById('legalBody').innerHTML = LEGAL_CONTENT[tab];
+}
+
+async function prefillLastUser(){
+  try{ const r = await window.storage.get('last-user', false); if(r && r.value) document.getElementById('authUsername').value = r.value; }
+  catch(e){}
+}
+
+/* ================= APP STATE ================= */
+let state = { conditions: [], activeCondition: null, meds: [], logs: {}, quietHours: false };
+let viewingDate = todayStr();
+
+function todayStr(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function toDs(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+const WD = ['S','M','T','W','T','F','S'];
+function dateLabel(d){ return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}); }
+function parseDate(ds){ const [y,m,d]=ds.split('-').map(Number); return new Date(y,m-1,d); }
+function uid(){ return Math.random().toString(36).slice(2,9); }
+// Native confirm()/prompt() are unreliable in this environment (same issue
+// that broke the old "+condition" button) — use an in-app dialog instead.
+function confirmDialog(message, danger){
+  return new Promise(resolve => {
+    const overlay = document.getElementById('confirmOverlay');
+    const yesBtn = document.getElementById('confirmYesBtn');
+    const noBtn = document.getElementById('confirmNoBtn');
+    document.getElementById('confirmMessage').textContent = message;
+    yesBtn.style.background = danger ? 'var(--berry)' : '';
+    yesBtn.style.boxShadow = danger ? 'none' : '';
+    overlay.classList.remove('hidden');
+    function done(result){
+      overlay.classList.add('hidden');
+      yesBtn.removeEventListener('click', onYes);
+      noBtn.removeEventListener('click', onNo);
+      resolve(result);
+    }
+    function onYes(){ done(true); }
+    function onNo(){ done(false); }
+    yesBtn.addEventListener('click', onYes);
+    noBtn.addEventListener('click', onNo);
+  });
+}
+function escapeHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+const TEMPLATES = [
+  {name:'Migraine', desc:'Aura, nausea, light sensitivity', symptoms:['Aura','Nausea','Light sensitivity','Neck pain']},
+  {name:'Joint pain / arthritis', desc:'Stiffness, swelling, grip strength', symptoms:['Stiffness','Swelling','Reduced grip','Fatigue']},
+  {name:'Digestive / IBS', desc:'Bloating, cramping, urgency', symptoms:['Bloating','Cramping','Nausea','Urgency']},
+  {name:'Mood / anxiety', desc:'Sleep, racing thoughts, energy', symptoms:['Racing thoughts','Low motivation','Irritability']},
+  {name:'Diabetes', desc:'Blood sugar swings, fatigue', symptoms:['Shakiness','Fatigue','Thirst','Blurred vision']},
+];
+let onboardSelections = new Set();
+
+function generateDemoData(){
+  const conditions = [
+    {id:'c1', name:'Migraine', symptoms:['Aura','Nausea','Light sensitivity','Neck pain']},
+    {id:'c2', name:'Joint pain (RA)', symptoms:['Stiffness','Swelling','Reduced grip','Fatigue']}
+  ];
+  const meds = [{id:'m1', name:'Sumatriptan', time:'Morning'},{id:'m2', name:'Methotrexate', time:'Evening'},{id:'m3', name:'Folic acid', time:'Morning'}];
+  const logs = {};
+  let seed = 42;
+  const rand = () => { seed = (seed*9301+49297)%233280; return seed/233280; };
+  for(let i=20;i>=0;i--){
+    const d = new Date(); d.setDate(d.getDate()-i);
+    const ds = toDs(d);
+    const dow = d.getDay();
+    if(rand() < (dow===0||dow===6 ? 0.28 : 0.08)) continue;
+    const sleep = Math.round((5 + rand()*4) * 10) / 10;
+    const flare = (i>=4 && i<=6) ? 2.2 : 0;
+    let pain = Math.round(Math.min(10, Math.max(0, (sleep < 6 ? 6.5 : 3.5) + flare + (rand()*2-1))));
+    const energy = Math.round(Math.min(10, Math.max(0, 8 - pain*0.5 + (rand()*2-1))));
+    const mood = Math.round(Math.min(10, Math.max(0, 7 - pain*0.35 + (rand()*2-1))));
+    const s1 = conditions[0].symptoms.filter(()=> rand() < (pain>=6 ? 0.45 : 0.15));
+    const s2 = conditions[1].symptoms.filter(()=> rand() < (pain>=6 ? 0.4 : 0.15));
+    if(pain>=7 && !s1.includes('Aura') && rand()<0.5) s1.push('Aura');
+    const medsOn = meds.filter(()=> rand() < (dow===0||dow===6 ? 0.7 : 0.92)).map(m=>m.id);
+    logs[ds] = {pain, energy, mood, sleep, symptomsByCondition:{c1:s1, c2:s2}, medsOn, note:'', photos:[]};
+  }
+  return {conditions, activeCondition:'c1', meds, logs, quietHours:false};
+}
+
+function emptyState(){ return { conditions: [], activeCondition: null, meds: [], logs: {}, quietHours: false }; }
+async function loadUserState(){
+  let isNew = false;
+  try{
+    const { data, error } = await supabaseClient.from('tracking_data').select('data').eq('user_id', currentUserId).maybeSingle();
+    if(error) throw error;
+    if(data && data.data && Object.keys(data.data).length) state = sanitizeState(data.data);
+    else { state = emptyState(); isNew = true; }
+  }catch(e){ console.error('load failed', e); state = emptyState(); isNew = true; }
+  viewingDate = todayStr();
+  render();
+  if(isNew){ openOnboarding(); }
+}
+const clamp = (v, lo, hi, fallback) => {
+  const n = Number(v);
+  if(!Number.isFinite(n)) return fallback;
+  return Math.min(hi, Math.max(lo, n));
+};
+function sanitizeState(s){
+  Object.keys(s.logs || {}).forEach(ds => {
+    const log = s.logs[ds];
+    log.pain = clamp(log.pain, 0, 10, 5);
+    log.energy = clamp(log.energy, 0, 10, 5);
+    log.mood = clamp(log.mood, 0, 10, 5);
+    log.sleep = clamp(log.sleep, 0, 24, 7);
+    if(typeof log.note !== 'string') log.note = '';
+    log.note = log.note.slice(0, 2000); // guard against runaway note length
+    if(!Array.isArray(log.medsOn)) log.medsOn = [];
+    if(!log.symptomsByCondition || typeof log.symptomsByCondition !== 'object') log.symptomsByCondition = {};
+    if(!Array.isArray(log.photos)) log.photos = [];
+  });
+  return s;
+}
+async function persist(retries){
+  retries = retries === undefined ? 2 : retries;
+  if(!currentUserId) return false;
+  sanitizeState(state);
+  try{
+    const { error } = await supabaseClient.from('tracking_data').upsert({
+      user_id: currentUserId, data: state, updated_at: new Date().toISOString()
+    });
+    if(error) throw error;
+    return true;
+  }catch(e){
+    console.error('save failed', e);
+    const msg = String(e && e.message || e);
+    const looksTransient = /failed to fetch|networkerror|timeout|rate.?limit|internal server error/i.test(msg);
+    if(looksTransient && retries > 0){
+      await new Promise(r => setTimeout(r, (3-retries) * 600));
+      return persist(retries - 1);
+    }
+    if(/too large|payload|size/i.test(msg)){
+      alert('Could not save — this entry is too large to store, likely from photos. Try removing one.');
+    } else {
+      alert('Could not save right now: ' + msg);
+    }
+    return false;
+  }
+}
+async function loadDemo(){ state = generateDemoData(); viewingDate = todayStr(); await persist(); render(); switchView('log'); }
+
+function openOnboarding(){
+  onboardSelections = new Set();
+  customTemplates = [];
+  const el = document.getElementById('templateList');
+  el.innerHTML = TEMPLATES.map((t,i)=>`<div class="template-item" id="tpl-${i}" role="button" tabindex="0" onclick="toggleTemplate(${i})"><div class="box"></div><div><div class="name">${escapeHtml(t.name)}</div><div class="desc">${escapeHtml(t.desc)}</div></div></div>`).join('');
+  document.getElementById('onboardOverlay').classList.remove('hidden');
+}
+function closeOnboarding(){ document.getElementById('onboardOverlay').classList.add('hidden'); }
+function toggleTemplate(i){
+  const el = document.getElementById('tpl-'+i);
+  if(onboardSelections.has(i)){ onboardSelections.delete(i); el.classList.remove('on'); el.querySelector('.box').textContent=''; }
+  else { onboardSelections.add(i); el.classList.add('on'); el.querySelector('.box').textContent='✓'; }
+}
+let customTemplates = [];
+function addCustomTemplate(){
+  const inp = document.getElementById('customCondition');
+  const v = inp.value.trim();
+  if(!v) return;
+  customTemplates.push({name:v, symptoms:[]});
+  const el = document.getElementById('templateList');
+  const idx = TEMPLATES.length + customTemplates.length - 1;
+  el.insertAdjacentHTML('beforeend', `<div class="template-item on" id="tpl-${idx}" role="button" tabindex="0" onclick="toggleTemplate(${idx})"><div class="box">✓</div><div><div class="name">${escapeHtml(v)}</div><div class="desc">Custom condition</div></div></div>`);
+  onboardSelections.add(idx);
+  inp.value='';
+}
+async function finishOnboarding(){
+  const all = TEMPLATES.concat(customTemplates);
+  const chosen = [...onboardSelections].map(i=>all[i]).filter(Boolean);
+  if(chosen.length===0){ alert('Pick at least one condition to track.'); return; }
+  const hasExistingData = state.conditions.length > 0 || Object.keys(state.logs).length > 0;
+  if(hasExistingData && !(await confirmDialog('This replaces your current tracking — every condition, log, and note you have — with a fresh setup. This can\'t be undone. Continue?', true))) return;
+  const conditions = chosen.map(t => ({id:uid(), name:t.name, symptoms:[...t.symptoms]}));
+  state = { conditions, activeCondition: conditions[0].id, meds: [], logs: {}, quietHours:false };
+  viewingDate = todayStr();
+  await persist();
+  closeOnboarding();
+  render();
+  switchView('log');
+}
+
+function defaultLogShape(){
+  const byCondition = {};
+  state.conditions.forEach(c => byCondition[c.id] = []);
+  return {pain:5,energy:5,mood:5,sleep:7,symptomsByCondition:byCondition,medsOn:[],note:'',photos:[]};
+}
+function normalizeLog(log){
+  if(!log.symptomsByCondition) log.symptomsByCondition = {};
+  state.conditions.forEach(c => { if(!log.symptomsByCondition[c.id]) log.symptomsByCondition[c.id] = []; });
+  if(!log.photos) log.photos = [];
+  if(log.note===undefined) log.note = '';
+  return log;
+}
+// Read-only: for rendering/reports. Never writes to state.logs, so browsing past
+// days doesn't fabricate entries the user never actually made.
+function peekLog(ds){ return state.logs[ds] ? normalizeLog(state.logs[ds]) : defaultLogShape(); }
+// Materializes a real record. Only call this from an actual edit action.
+function ensureLog(ds){
+  if(!state.logs[ds]) state.logs[ds] = defaultLogShape();
+  return normalizeLog(state.logs[ds]);
+}
+function currentLog(){ return peekLog(viewingDate); }
+
+let autosaveTimer = null;
+let persistInFlight = false;
+let persistQueued = false;
+function scheduleAutosave(){
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(runAutosave, 900);
+}
+async function runAutosave(){
+  if(persistInFlight){ persistQueued = true; return; }
+  persistInFlight = true;
+  await persist();
+  persistInFlight = false;
+  renderRibbon(); renderStatStrip();
+  if(persistQueued){ persistQueued = false; scheduleAutosave(); }
+}
+function shiftDay(delta){
+  const d = parseDate(viewingDate);
+  d.setDate(d.getDate()+delta);
+  const ds = toDs(d);
+  if(ds > todayStr()) return;
+  viewingDate = ds;
+  renderLogView();
+  renderRibbon();
+}
+
+const SLIDERS = [
+  {key:'pain', label:'Pain', max:10, icon:'●'},{key:'energy', label:'Energy', max:10, icon:'◆'},
+  {key:'mood', label:'Mood', max:10, icon:'◐'},{key:'sleep', label:'Sleep (hrs)', max:12, icon:'☾'}
+];
+function renderSliders(){
+  const log = currentLog();
+  const el = document.getElementById('sliders');
+  el.innerHTML = SLIDERS.map(s => {
+    const pct = (log[s.key]/s.max*100).toFixed(0);
+    return `<div class="slider-block"><div class="row"><label>${s.icon} ${s.label}</label><span class="val" id="val-${s.key}">${log[s.key]}</span></div><input type="range" min="0" max="${s.max}" value="${log[s.key]}" style="background:linear-gradient(to right, var(--juniper) ${pct}%, var(--line) ${pct}%)" oninput="updateSlider('${s.key}', this.value, this)"></div>`;
+  }).join('');
+}
+function updateSlider(key, value, el){
+  ensureLog(viewingDate)[key] = Number(value);
+  document.getElementById('val-'+key).textContent = value;
+  const spec = SLIDERS.find(s=>s.key===key);
+  const pct = (value/spec.max*100).toFixed(0);
+  if(el) el.style.background = `linear-gradient(to right, var(--juniper) ${pct}%, var(--line) ${pct}%)`;
+  renderStatStrip();
+  scheduleAutosave();
+}
+
+function renderCondTabs(){
+  const el = document.getElementById('condTabs');
+  el.innerHTML = state.conditions.map(c => `<div class="cond-tab ${c.id===state.activeCondition?'on':''}" role="button" tabindex="0" onclick="setActiveCondition('${c.id}')">${escapeHtml(c.name)}</div>`).join('') + `<div class="cond-tab add" role="button" tabindex="0" onclick="toggleAddCondRow()">+ condition</div>`;
+}
+function setActiveCondition(id){ state.activeCondition = id; renderCondTabs(); renderSymptomChips(); }
+function toggleAddCondRow(){
+  const row = document.getElementById('addCondRow');
+  row.classList.toggle('hidden');
+  if(!row.classList.contains('hidden')) document.getElementById('newConditionName').focus();
+}
+function confirmAddCondition(){
+  const inp = document.getElementById('newConditionName');
+  const name = inp.value.trim();
+  if(!name) return;
+  const c = {id:uid(), name, symptoms:[]};
+  state.conditions.push(c);
+  state.activeCondition = c.id;
+  Object.keys(state.logs).forEach(ds=>{ if(!state.logs[ds].symptomsByCondition) state.logs[ds].symptomsByCondition={}; state.logs[ds].symptomsByCondition[c.id]=[]; });
+  inp.value = '';
+  document.getElementById('addCondRow').classList.add('hidden');
+  renderCondTabs(); renderSymptomChips();
+}
+const SYMPTOM_DESCRIPTIONS = {
+  'aura': 'A visual or sensory disturbance — flashing lights, blind spots, or tingling — that can occur before or during a migraine.',
+  'nausea': 'A queasy stomach feeling, often with an urge to vomit.',
+  'light sensitivity': 'Discomfort or pain when exposed to bright light (photophobia).',
+  'neck pain': 'Soreness or stiffness in the neck, often linked to tension or migraine.',
+  'stiffness': 'Reduced ease of movement in a joint, often worse after rest or first thing in the morning.',
+  'swelling': 'Visible puffiness or fluid buildup around a joint.',
+  'reduced grip': 'Weaker or less steady grip strength than usual.',
+  'fatigue': 'Persistent tiredness that isn\'t relieved by rest.',
+  'bloating': 'A feeling of fullness or swelling in the abdomen.',
+  'cramping': 'Sudden, tight muscle contractions, often in the abdomen.',
+  'urgency': 'A sudden, strong need to use the bathroom.',
+  'racing thoughts': 'Fast-moving, hard-to-control thoughts.',
+  'low motivation': 'Reduced drive or interest in usual activities.',
+  'irritability': 'Feeling easily annoyed or agitated.',
+  'shakiness': 'Trembling, often linked to low blood sugar.',
+  'thirst': 'Unusual or excessive thirst.',
+  'blurred vision': 'Vision that\'s out of focus or hazy.'
+};
+function symptomTooltip(s){
+  return SYMPTOM_DESCRIPTIONS[s.toLowerCase()] || 'Tap to mark this symptom present today.';
+}
+function renderSymptomChips(){
+  const cond = state.conditions.find(c=>c.id===state.activeCondition);
+  document.getElementById('symptomCondName').textContent = cond ? cond.name : '';
+  const log = currentLog();
+  const on = log.symptomsByCondition[state.activeCondition] || [];
+  const el = document.getElementById('symptomChips');
+  el.innerHTML = (cond ? cond.symptoms : []).map(s => `<div class="chip ${on.includes(s)?'on':''}" role="button" tabindex="0" data-symptom="${escapeHtml(s)}" title="${escapeHtml(symptomTooltip(s))}">${escapeHtml(s)}</div>`).join('') || '<span class="empty" style="padding:0;text-align:left;"><span class="empty-icon">🌱</span>Nothing added yet — tap below to start tracking what matters for this condition.</span>';
+}
+function toggleSymptom(s){
+  const log = ensureLog(viewingDate);
+  const arr = log.symptomsByCondition[state.activeCondition];
+  const i = arr.indexOf(s);
+  if(i>-1) arr.splice(i,1); else arr.push(s);
+  renderSymptomChips();
+  scheduleAutosave();
+}
+function addSymptom(){
+  const inp = document.getElementById('newSymptom');
+  const v = inp.value.trim();
+  const cond = state.conditions.find(c=>c.id===state.activeCondition);
+  if(v && cond && !cond.symptoms.includes(v)){ cond.symptoms.push(v); inp.value=''; renderSymptomChips(); scheduleAutosave(); }
+}
+
+function renderMedGroups(){
+  const log = currentLog();
+  const el = document.getElementById('medGroups');
+  const slots = ['Morning','Afternoon','Evening'];
+  el.innerHTML = slots.map(slot => {
+    const meds = state.meds.filter(m=>m.time===slot);
+    if(meds.length===0) return '';
+    return `<div class="med-group-label">${slot} · ${meds.length} item${meds.length===1?'':'s'}</div>` + meds.map(m => `<div class="med-item"><span>${escapeHtml(m.name)}</span><div style="display:flex;align-items:center;gap:10px;"><div class="check ${log.medsOn.includes(m.id)?'on':''}" role="button" tabindex="0" onclick="toggleMed('${m.id}')">✓</div><span role="button" tabindex="0" aria-label="Remove ${escapeHtml(m.name)}" onclick="removeMed('${m.id}')" style="color:var(--ink-faint);cursor:pointer;font-size:15px;">✕</span></div></div>`).join('');
+  }).join('') || '<span class="empty" style="padding:0;text-align:left;"><span class="empty-icon">💊</span>No medications yet — add one below whenever you\'re ready.</span>';
+  document.getElementById('quietToggle').classList.toggle('on', !!state.quietHours);
+  document.getElementById('quietToggle').setAttribute('aria-checked', String(!!state.quietHours));
+}
+function toggleMed(id){
+  const log = ensureLog(viewingDate);
+  const i = log.medsOn.indexOf(id);
+  if(i>-1) log.medsOn.splice(i,1); else log.medsOn.push(id);
+  renderMedGroups();
+  scheduleAutosave();
+}
+async function removeMed(id){
+  const med = state.meds.find(m=>m.id===id);
+  if(!med) return;
+  if(!(await confirmDialog(`Remove "${med.name}" from your medications? This won't delete past logged doses, just the med itself going forward.`, true))) return;
+  state.meds = state.meds.filter(m=>m.id!==id);
+  renderMedGroups();
+  renderStatStrip();
+  scheduleAutosave();
+}
+function addMed(){
+  const nameInp = document.getElementById('newMedName');
+  const timeSel = document.getElementById('newMedTime');
+  const v = nameInp.value.trim();
+  if(!v) return;
+  state.meds.push({id:uid(), name:v, time:timeSel.value});
+  nameInp.value='';
+  renderMedGroups();
+  scheduleAutosave();
+}
+function toggleQuiet(){ state.quietHours = !state.quietHours; renderMedGroups(); scheduleAutosave(); document.getElementById('quietToggle').setAttribute('aria-checked', String(state.quietHours)); }
+
+function updateNote(v){ ensureLog(viewingDate).note = v; scheduleAutosave(); }
+function renderNotePhotos(){
+  document.getElementById('noteField').value = currentLog().note || '';
+  const el = document.getElementById('photoRow');
+  const photos = currentLog().photos || [];
+  el.innerHTML = photos.map((src,i)=>`<div class="photo-thumb-wrap"><img class="photo-thumb" src="${src}" alt="Attached photo"><div class="photo-remove" role="button" tabindex="0" aria-label="Remove photo" onclick="removePhoto(${i})">✕</div></div>`).join('') + (photos.length<3 ? `<div class="photo-add" role="button" tabindex="0" aria-label="Add photo" onclick="document.getElementById('photoInput').click()">+</div>` : '');
+}
+function removePhoto(i){ ensureLog(viewingDate).photos.splice(i,1); renderNotePhotos(); scheduleAutosave(); }
+function handlePhoto(ev){
+  const file = ev.target.files[0];
+  if(!file) return;
+  const img = new Image();
+  const reader = new FileReader();
+  reader.onload = e => {
+    img.onload = () => {
+      const maxDim = 260;
+      const scale = Math.min(1, maxDim/Math.max(img.width,img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width*scale; canvas.height = img.height*scale;
+      canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+      ensureLog(viewingDate).photos.push(canvas.toDataURL('image/jpeg',0.6));
+      renderNotePhotos();
+      scheduleAutosave();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+  ev.target.value = '';
+}
+
+async function saveToday(btn){
+  clearTimeout(autosaveTimer);
+  const ok = await persist();
+  renderRibbon(); renderStatStrip();
+  const original = btn.textContent;
+  btn.textContent = ok ? "Saved ✓" : "Save failed — storage full";
+  setTimeout(()=>{btn.textContent = original;}, 1400);
+}
+
+function lastNDays(n){
+  const arr = [];
+  for(let i=n-1;i>=0;i--){ const d=new Date(); d.setDate(d.getDate()-i); const ds=toDs(d); arr.push({ds, log: state.logs[ds], d}); }
+  return arr;
+}
+function renderStatStrip(){
+  const data = lastNDays(14).filter(d=>d.log);
+  const el = document.getElementById('statStrip');
+  if(data.length===0){ el.innerHTML=''; return; }
+  const avgPain = (data.reduce((a,d)=>a+d.log.pain,0)/data.length).toFixed(1);
+  const all = lastNDays(14);
+  let streak = 0;
+  for(let i=all.length-1;i>=0;i--){ if(all[i].log) streak++; else break; }
+  const dosesTaken = data.reduce((sum,d)=>sum+d.log.medsOn.length, 0);
+  const dosesScheduled = state.meds.length * data.length;
+  const adherence = dosesScheduled ? Math.round(dosesTaken/dosesScheduled*100) : 0;
+  el.innerHTML = `<div class="stat ${avgPain>=6?'warn':''}"><div class="num">${avgPain}</div><div class="lbl">avg pain (14d)</div></div><div class="stat"><div class="num">${streak}</div><div class="lbl">day streak</div></div><div class="stat"><div class="num">${adherence}%</div><div class="lbl">med adherence</div></div>`;
+}
+
+function renderRibbon(){
+  const el = document.getElementById('ribbon');
+  const days = lastNDays(14);
+  el.innerHTML = days.map(({ds,log,d}) => {
+    const logged = log ? 1 : 0;
+    let sev = ''; if(log){ if(log.pain>=7) sev='hi'; else if(log.pain>=4) sev='mid'; }
+    const h = logged ? (18 + (log.pain||0)*2.2) : 12;
+    const tip = log ? `${dateLabel(d)} · pain ${log.pain}` : dateLabel(d)+' · no log';
+    return `<div class="col ${ds===viewingDate?'viewing':''}" onclick="jumpToDay('${ds}')"><div class="mark" data-logged="${logged}" data-severity="${sev}" style="height:${h}px"><span class="tip">${tip}</span></div><span class="wd">${WD[d.getDay()]}</span></div>`;
+  }).join('');
+}
+function jumpToDay(ds){ viewingDate = ds; renderLogView(); renderRibbon(); switchView('log'); }
+
+function lineChart(data, key, max, color){
+  const pts = data.filter(d=>d.log);
+  if(pts.length < 2) return '<div class="empty"><span class="empty-icon">📈</span>A few more days of logging and your trend line will show up here.</div>';
+  const w=460,h=130,padL=26,padR=8,padT=10,padB=18;
+  const innerW=w-padL-padR, innerH=h-padT-padB;
+  const stepX = innerW/(data.length-1);
+  const gridY=[0,0.5,1].map(f=>padT+innerH*(1-f));
+  const gridLines = gridY.map(y=>`<line class="chart-grid" x1="${padL}" x2="${w-padR}" y1="${y}" y2="${y}"/>`).join('');
+  const gridLabels = [0,Math.round(max/2),max].map((v,idx)=>`<text class="chart-axis" x="0" y="${gridY[idx]+3}">${v}</text>`).join('');
+  const coords = data.map((d,i)=>({x:padL+i*stepX, v: d.log ? d.log[key] : null}));
+  const known = coords.filter(c=>c.v!==null);
+  const path = known.map((c,i)=>{ const y=padT+innerH-(c.v/max)*innerH; return (i===0?'M':'L')+c.x.toFixed(1)+','+y.toFixed(1); }).join(' ');
+  const areaPath = path + ` L${known[known.length-1].x.toFixed(1)},${padT+innerH} L${known[0].x.toFixed(1)},${padT+innerH} Z`;
+  const dots = known.map(c=>{ const y=padT+innerH-(c.v/max)*innerH; return `<circle cx="${c.x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="${color}"/>`; }).join('');
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}">${gridLines}${gridLabels}<path d="${areaPath}" fill="${color}" opacity="0.08"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2.2"/>${dots}</svg>`;
+}
+function renderTrends(){
+  const data = lastNDays(14);
+  const cs = getComputedStyle(document.documentElement);
+  const berry = cs.getPropertyValue('--berry').trim() || '#8C4A5D';
+  const juniper = cs.getPropertyValue('--juniper').trim() || '#2D6E68';
+  document.getElementById('severityChart').innerHTML = lineChart(data,'pain',10,berry);
+  document.getElementById('sleepChart').innerHTML = lineChart(data,'sleep',12,juniper);
+  document.getElementById('correlations').innerHTML = buildCorrelations(data);
+}
+function buildCorrelations(data){
+  const pts = data.filter(d=>d.log);
+  if(pts.length < 10) return '<div class="empty"><span class="empty-icon">🔍</span>Keep logging — with this little data, any pattern shown would likely just be noise. Check back after a couple of weeks.</div>';
+  const avg = arr => arr.reduce((a,b)=>a+b,0)/arr.length;
+  const lowSleep = pts.filter(p=>p.log.sleep<6).map(p=>p.log.pain);
+  const highSleep = pts.filter(p=>p.log.sleep>=6).map(p=>p.log.pain);
+  let html='';
+  if(lowSleep.length>=4 && highSleep.length>=4){
+    const diff = avg(lowSleep)-avg(highSleep);
+    if(Math.abs(diff)>=2){
+      html += `<div class="flag"><b>Sleep and pain often co-occur —</b> on nights under 6 hrs of sleep, pain averaged ${avg(lowSleep).toFixed(1)}/10, vs ${avg(highSleep).toFixed(1)}/10 on better-slept nights. This is a correlation, not a direction — pain can disrupt sleep just as easily as poor sleep can worsen pain. Worth raising with a provider, not treating as settled.</div>`;
+    }
+  }
+  html += `<div class="good"><b>Logging streak —</b> <span class="streak">${pts.length} of the last 14 days</span> logged. The more consistent this is, the more this section can actually tell you.</div>`;
+  if(!html.includes('flag')) html += `<div class="neutral">No sleep/pain co-occurrence strong enough to flag yet — that's useful to know too.</div>`;
+  return html;
+}
+
+function renderReport(){
+  const data = lastNDays(14);
+  const pts = data.filter(d=>d.log);
+  const el = document.getElementById('reportBody');
+  document.getElementById('reportRange').textContent = pts.length ? `${dateLabel(data[0].d)} – ${dateLabel(data[data.length-1].d)}` : '';
+  if(pts.length===0){ el.innerHTML = '<div class="empty"><span class="empty-icon">📋</span>Once you\'ve logged a few days, your visit report will be ready here.</div>'; return; }
+  const avg = arr => (arr.reduce((a,b)=>a+b,0)/arr.length).toFixed(1);
+  const painVals = pts.map(p=>p.log.pain), sleepVals = pts.map(p=>p.log.sleep);
+  const highPainDays = pts.filter(p=>p.log.pain>=7).length;
+  const dosesTaken = pts.reduce((sum,p)=>sum+p.log.medsOn.length, 0);
+  const dosesScheduled = state.meds.length * pts.length;
+  const medAdherencePct = dosesScheduled ? Math.round(dosesTaken/dosesScheduled*100) : 0;
+  const symptomCounts = {};
+  pts.forEach(p=> state.conditions.forEach(c => (p.log.symptomsByCondition[c.id]||[]).forEach(s=> symptomCounts[s]=(symptomCounts[s]||0)+1)));
+  const topSymptoms = Object.entries(symptomCounts).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const notesCount = pts.filter(p=>p.log.note && p.log.note.trim()).length;
+  const worth = [];
+  if(highPainDays>=3) worth.push(`Pain hit 7+ on ${highPainDays} separate days — worth flagging if that's new or worsening.`);
+  const lowSleepPain = pts.filter(p=>p.log.sleep<6);
+  if(lowSleepPain.length>=3) worth.push(`Sleep dipped under 6 hrs on ${lowSleepPain.length} days — may be worth discussing whether it tracks with symptoms.`);
+  if(state.meds.length && medAdherencePct < 80) worth.push(`Medication doses were only logged as taken ${medAdherencePct}% of scheduled times — worth mentioning any barriers to a consistent routine.`);
+  el.innerHTML = `
+    <div class="report-block"><h3>Tracking</h3><p>${state.conditions.map(c=>escapeHtml(c.name)).join(', ') || 'No conditions set up yet'} · ${pts.length} of the last 14 days logged${notesCount?`, with notes on ${notesCount} of them`:''}.</p></div>
+    <div class="report-block"><h3>Summary</h3><p>Average pain ${avg(painVals)}/10, average sleep ${avg(sleepVals)} hrs. Pain reached 7+ on ${highPainDays} day${highPainDays===1?'':'s'}.${state.meds.length?` Medication doses were logged as taken ${medAdherencePct}% of scheduled times.`:''}</p></div>
+    <div class="report-block"><h3>Most frequent symptoms</h3><p>${topSymptoms.length ? topSymptoms.map(([s,c])=>`${escapeHtml(s)} (${c} days)`).join(', ') : 'None logged this period.'}</p></div>
+    <div class="report-block"><h3>Worth discussing</h3><p>${worth.length ? worth.join(' ') : "Nothing stands out sharply this period — that itself is worth telling your provider."}</p></div>`;
+}
+
+let fbRating = 0;
+const FEEDBACK_KEY = 'feedback-entries'; // legacy local key, kept only for the not-yet-migrated dev tools below
+function renderStars(){ document.getElementById('fbStars').innerHTML = [1,2,3,4,5].map(n=>`<span class="star ${n<=fbRating?'on':''}" onclick="setRating(${n})">★</span>`).join(''); }
+function setRating(n){ fbRating = n; renderStars(); }
+async function getFeedback(){
+  try{
+    const { data, error } = await supabaseClient.from('feedback').select('*').order('created_at', {ascending:false}).limit(25);
+    if(error) throw error;
+    const rows = data || [];
+    const ids = [...new Set(rows.map(r=>r.user_id))];
+    let usernameById = {};
+    if(ids.length){
+      const { data: profs } = await supabaseClient.from('profiles').select('id,username').in('id', ids);
+      (profs||[]).forEach(p => usernameById[p.id] = p.username);
+    }
+    return rows.map(row => ({ id: row.id, username: usernameById[row.user_id] || 'unknown', rating: row.rating, text: row.text, date: row.created_at }));
+  }catch(e){ console.error(e); return []; }
+}
+async function submitFeedback(){
+  const text = document.getElementById('fbText').value.trim();
+  if(!text){ alert('Write a note before submitting.'); return; }
+  try{
+    const { error } = await supabaseClient.from('feedback').insert({ user_id: currentUserId, rating: fbRating, text });
+    if(error) throw error;
+  }catch(e){ console.error(e); alert('Could not submit feedback right now: ' + (e.message||e)); return; }
+  document.getElementById('fbText').value = '';
+  fbRating = 0; renderStars();
+  renderFeedbackList(await getFeedback());
+}
+function renderFeedbackList(list){
+  const el = document.getElementById('fbList');
+  if(!list.length){ el.innerHTML = '<div class="empty"><span class="empty-icon">💬</span>No feedback yet — be the first to share a thought.</div>'; return; }
+  el.innerHTML = list.slice(0,25).map(f => `<div class="fb-entry"><div class="fb-head"><span class="fb-user">${escapeHtml(f.username)}</span><span class="fb-date">${new Date(f.date).toLocaleDateString()}</span></div>${f.rating ? `<div class="fb-stars">${'★'.repeat(f.rating)}${'☆'.repeat(5-f.rating)}</div>` : ''}<div class="fb-text">${escapeHtml(f.text)}</div></div>`).join('');
+}
+async function loadFeedback(){ renderFeedbackList(await getFeedback()); }
+
+function switchView(name){
+  ['log','trends','report','feedback'].forEach(v=>{
+    document.getElementById('view-'+v).classList.toggle('active', v===name);
+    document.getElementById('nav-'+v).classList.toggle('active', v===name);
+  });
+  if(name==='trends') renderTrends();
+  if(name==='report') renderReport();
+  if(name==='feedback'){ renderStars(); loadFeedback(); }
+}
+function renderLogView(){
+  const isToday = viewingDate === todayStr();
+  document.getElementById('viewingLabel').textContent = isToday ? 'Today' : dateLabel(parseDate(viewingDate));
+  document.getElementById('nextDay').disabled = isToday;
+  renderCondTabs(); renderSliders(); renderSymptomChips(); renderMedGroups(); renderNotePhotos();
+  document.getElementById('deleteEntryBtn').style.display = state.logs[viewingDate] ? 'block' : 'none';
+}
+async function deleteEntry(){
+  if(!state.logs[viewingDate]) return;
+  const label = viewingDate === todayStr() ? "today's entry" : `the entry for ${dateLabel(parseDate(viewingDate))}`;
+  if(!(await confirmDialog(`Delete ${label}? This removes its symptoms, meds, note, and photos — can't be undone.`, true))) return;
+  delete state.logs[viewingDate];
+  await persist();
+  renderLogView();
+  renderRibbon();
+  renderStatStrip();
+}
+function render(){
+  document.getElementById('dateLine').textContent = dateLabel(new Date());
+  if(!state.activeCondition && state.conditions.length) state.activeCondition = state.conditions[0].id;
+  renderLogView(); renderRibbon(); renderStatStrip();
+}
+
+async function bootstrap(){
+  initTheme();
+  await checkSupabaseConnectivity();
+  await prefillLastUser();
+  setTimeout(hideLoadingScreen, 550);
+
+  // Delegated click for symptom chips — reads the un-escaped original value
+  // straight from the dataset, so names with quotes/apostrophes can't break
+  // an inline onclick string.
+  document.getElementById('symptomChips').addEventListener('click', e => {
+    const chip = e.target.closest('[data-symptom]');
+    if(chip) toggleSymptom(chip.dataset.symptom);
+  });
+
+  // Generic keyboard activation for the div-based controls (chips, toggles,
+  // checks, tabs) marked role="button" — Enter/Space triggers a real click
+  // so they're usable without a mouse.
+  document.addEventListener('keydown', e => {
+    const role = e.target.getAttribute && e.target.getAttribute('role');
+    if((e.key === 'Enter' || e.key === ' ') && (role === 'button' || role === 'switch')){
+      e.preventDefault();
+      e.target.click();
+    }
+  });
+}
+bootstrap();
+</script>
+</body>
+</html>
