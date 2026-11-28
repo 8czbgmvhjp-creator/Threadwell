@@ -1165,3 +1165,6 @@ button.primary:hover{filter:brightness(1.07)}
 .mc-inline-results{max-height:320px;margin-top:8px;}
 .mc-inline-results:empty{display:none;}
 #mychartBox .mc-searchwrap input[type=search]{padding-left:42px!important;}
+.mc-hit span{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.mc-hit-name{font-weight:600;font-size:14.5px;color:var(--ink);}
+.mc-hit-sub{font-size:12px;color:var(--ink-faint);}

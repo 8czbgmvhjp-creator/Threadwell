@@ -1,7 +1,7 @@
 /* Beyond Today service worker: lets the app open with no connection.
    Supabase requests are never cached; only the app page and the Supabase script are. */
 const CACHE = 'threadwell-shell-v6';
-const V = '20261126c'; // must match the ?v= in index.html
+const V = '20261128a'; // must match the ?v= in index.html
 const SHELL = ['./', './index.html', './style.css?v=' + V, './app.js?v=' + V];
 const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0';
 

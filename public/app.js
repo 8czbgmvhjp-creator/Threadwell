@@ -3492,7 +3492,7 @@ function renderMyChartBox(){
   if(!conns.length){
     el.innerHTML = '<div class="mc-inline"><label class="mc-label" for="mcInlineSearch">' + (conns.length ? 'Add another hospital or clinic' : 'Find your hospital or clinic') + '</label>'
     + '<div class="mc-searchwrap"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>'
-    + '<input id="mcInlineSearch" type="search" placeholder="Search hospitals, e.g. Duke, Atrium, athena" autocomplete="off" oninput="mcInlineSearch(this)" onfocus="mcInlineSearch(this)"></div>'
+    + '<input id="mcInlineSearch" type="search" placeholder="Search by hospital, clinic or city" autocomplete="off" oninput="mcInlineSearch(this)" onfocus="mcInlineSearch(this)"></div>'
     + '<div id="mcInlineResults" class="mc-results mc-inline-results" aria-live="polite"></div></div>'
       + '<p class="learn-note">Pick your hospital or clinic, then sign in on its own patient portal. This app never sees your portal password and only reads your records.</p>';
     return;
@@ -3503,95 +3503,89 @@ function renderMyChartBox(){
     + '<button class="ghost" style="width:100%;margin-bottom:12px;" onclick="syncMyChart(true)">Sync now</button>'
     + '<div class="mc-inline"><label class="mc-label" for="mcInlineSearch">' + (conns.length ? 'Add another hospital or clinic' : 'Find your hospital or clinic') + '</label>'
     + '<div class="mc-searchwrap"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>'
-    + '<input id="mcInlineSearch" type="search" placeholder="Search hospitals, e.g. Duke, Atrium, athena" autocomplete="off" oninput="mcInlineSearch(this)" onfocus="mcInlineSearch(this)"></div>'
+    + '<input id="mcInlineSearch" type="search" placeholder="Search by hospital, clinic or city" autocomplete="off" oninput="mcInlineSearch(this)" onfocus="mcInlineSearch(this)"></div>'
     + '<div id="mcInlineResults" class="mc-results mc-inline-results" aria-live="polite"></div></div>'
     + '<p class="learn-note">New visit notes and medication changes from each connected health system show up here.</p>';
 }
 
 /* Health-system picker (Epic's public list of MyChart organizations) */
-function mcResultsHtml(list, q){
+/* Hospital & clinic search: the backend searches every connected record company (Epic, Oracle Health, athenahealth, ...) */
+function mcResultsHtml(results, q){
   const have = new Set(((mcInfo() || {}).connections || []).map(c => String(c.base).toLowerCase()));
-  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if(!words.length) return '';
-  const hits = list.filter(p => words.every(w => p.name.toLowerCase().includes(w))).slice(0, 25);
-  if(!hits.length) return '<p class="learn-note">No matches. Try a shorter name, like “Atrium”, “Duke” or “athena”. If yours isn’t listed, use “Import my record”.</p>';
-  return hits.map(p => {
-    const on = have.has(p.base.toLowerCase());
-    return '<button class="mc-hit" ' + (on ? 'disabled' : '') + ' data-base="' + escapeHtml(p.base) + '"><span>' + escapeHtml(p.name) + '</span>' + (on ? '<em>Connected</em>' : '<i aria-hidden="true">›</i>') + '</button>';
+  if(!q.trim()) return '';
+  if(!results.length) return '<p class="learn-note">No matches. Try a shorter name or your city, like “Duke”, “Atrium” or “Charlotte”. If yours isn’t listed, use “Import my record”.</p>';
+  return results.map(p => {
+    const on = have.has(String(p.base).toLowerCase());
+    const sub = [p.place, p.label].filter(Boolean).join(' · ');
+    return '<button class="mc-hit" ' + (on ? 'disabled' : '') + ' data-base="' + escapeHtml(p.base) + '" data-vendor="' + escapeHtml(p.vendor || '') + '" data-name="' + escapeHtml(p.name) + '">'
+      + '<span><b class="mc-hit-name">' + escapeHtml(p.name) + '</b>' + (sub ? '<small class="mc-hit-sub">' + escapeHtml(sub) + '</small>' : '') + '</span>'
+      + (on ? '<em>Connected</em>' : '<i aria-hidden="true">›</i>') + '</button>';
   }).join('');
 }
-let mcInlineBusy = false;
-async function mcInlineSearch(input){
-  const box = document.getElementById('mcInlineResults'); if(!box) return;
-  if(!box.dataset.wired){ box.dataset.wired = '1'; box.addEventListener('click', e => { const b = e.target.closest('.mc-hit'); if(b && !b.disabled) connectMyChart(b.dataset.base); }); }
+const mcSearchCache = new Map();
+let mcSearchSeq = 0, mcSearchTimer = null;
+async function mcSearch(q){
+  const key = q.trim().toLowerCase();
+  if(mcSearchCache.has(key)) return mcSearchCache.get(key);
+  const d = await mychartCall('search', { q: key });
+  if(d.ready === false) throw new Error('not_configured');
+  const list = Array.isArray(d.results) ? d.results.filter(p => p && p.name && p.base) : [];
+  mcSearchCache.set(key, list); if(mcSearchCache.size > 60) mcSearchCache.delete(mcSearchCache.keys().next().value);
+  return list;
+}
+function mcWireResults(box){
+  if(box.dataset.wired) return; box.dataset.wired = '1';
+  box.addEventListener('click', e => { const b = e.target.closest('.mc-hit'); if(b && !b.disabled) connectMyChart(b.dataset.base, b.dataset.vendor, b.dataset.name); });
+}
+function mcRunSearch(input, box){
+  mcWireResults(box);
   const q = input.value;
   if(OFF.demo || currentUserId === 'demo'){ box.innerHTML = q.trim() ? '<p class="learn-note">Hospital search works with a real account.</p>' : ''; return; }
   if(!q.trim()){ box.innerHTML = ''; return; }
-  if(!mcProviders){
-    if(!navigator.onLine){ box.innerHTML = '<p class="learn-note">Connect to the internet to search.</p>'; return; }
-    box.innerHTML = '<p class="learn-note">Loading hospitals…</p>';
-    if(mcInlineBusy) return; mcInlineBusy = true;
-    try{ await mcLoadProviders(); }
-    catch(e){ console.error(e); box.innerHTML = '<p class="learn-note">' + (e.message === 'not_configured' ? 'The hospital connection is not set up yet.' : 'Could not load hospitals right now. Please try again.') + '</p>'; return; }
-    finally{ mcInlineBusy = false; }
-  }
-  if(input.value.trim()) box.innerHTML = mcResultsHtml(mcProviders, input.value);
+  if(!navigator.onLine){ box.innerHTML = '<p class="learn-note">Connect to the internet to search.</p>'; return; }
+  const seq = ++mcSearchSeq;
+  clearTimeout(mcSearchTimer);
+  if(!mcSearchCache.has(q.trim().toLowerCase()) && !box.querySelector('.mc-hit')) box.innerHTML = '<p class="learn-note">Searching…</p>';
+  mcSearchTimer = setTimeout(async () => {
+    try{
+      const list = await mcSearch(q);
+      if(seq === mcSearchSeq && input.value.trim()) box.innerHTML = mcResultsHtml(list, input.value);
+    }catch(e){
+      console.error(e);
+      if(seq === mcSearchSeq) box.innerHTML = '<p class="learn-note">' + (e.message === 'not_configured' ? 'The hospital connection is not set up yet.' : 'Could not search right now. Please try again.') + '</p>';
+    }
+  }, 250);
 }
-let mcProviders = null;
-async function mcLoadProviders(){
-  if(mcProviders) return mcProviders;
-  try{ const c = JSON.parse(lsGet('mychart-providers', 'null')); if(c && Date.now() - c.at < 86400000 && Array.isArray(c.list) && c.list.length){ mcProviders = c.list; return mcProviders; } }catch(e){}
-  const d = await mychartCall('providers');
-  if(d.ready === false) throw new Error('not_configured');
-  mcProviders = Array.isArray(d.providers) ? d.providers.filter(p => p && p.name && p.base) : [];
-  try{ storageSet('mychart-providers', JSON.stringify({ at: Date.now(), list: mcProviders })); }catch(e){}
-  return mcProviders;
-}
+function mcInlineSearch(input){ const box = document.getElementById('mcInlineResults'); if(box) mcRunSearch(input, box); }
 function mcCloseProviderPicker(){ const o = document.getElementById('mcPicker'); if(o) o.remove(); }
-async function openProviderPicker(){
-  if(OFF.demo || currentUserId === 'demo'){ showToast('MyChart needs a real account'); return; }
+function openProviderPicker(){
+  if(OFF.demo || currentUserId === 'demo'){ showToast('Health record connections need a real account'); return; }
   if(!navigator.onLine){ showToast('Connect to the internet first'); return; }
   mcCloseProviderPicker();
   const o = document.createElement('div'); o.className = 'overlay'; o.id = 'mcPicker';
   o.innerHTML = '<div class="sheet mc-sheet" role="dialog" aria-modal="true" aria-labelledby="mcPickTitle">'
-    + '<h2 id="mcPickTitle">Find your health system</h2>'
-    + '<p class="sub">Search for the hospital or clinic where you see your records online (MyChart or athenahealth).</p>'
-    + '<input id="mcSearch" type="search" placeholder="e.g. Atrium, Duke, WakeMed, athenahealth" autocomplete="off" aria-label="Search health systems">'
-    + '<div id="mcResults" class="mc-results" aria-live="polite"><p class="learn-note">Loading the list…</p></div>'
-    + '<p class="learn-note">Don’t see yours? Many doctor’s offices use athenahealth, so try searching “athena”. Otherwise you can still use “Import my record”.</p>'
+    + '<h2 id="mcPickTitle">Find your hospital or clinic</h2>'
+    + '<p class="sub">Search by name or city. Works with Epic MyChart and other patient portals.</p>'
+    + '<input id="mcSearch" type="search" placeholder="e.g. Duke, Atrium, Charlotte" autocomplete="off" aria-label="Search hospitals and clinics">'
+    + '<div id="mcResults" class="mc-results" aria-live="polite"></div>'
+    + '<p class="learn-note">Don’t see yours? It may not offer patient connections yet. You can still use “Import my record”.</p>'
     + '<button class="ghost" style="width:100%;margin-top:6px;" onclick="mcCloseProviderPicker()">Cancel</button></div>';
   o.addEventListener('click', e => { if(e.target === o) mcCloseProviderPicker(); });
   document.body.appendChild(o);
   const input = o.querySelector('#mcSearch'), box = o.querySelector('#mcResults');
-  let list = [];
-  try{ list = await mcLoadProviders(); }
-  catch(e){ console.error(e); box.innerHTML = '<p class="learn-note">' + (e.message === 'not_configured' ? 'The MyChart connection is not set up yet.' : 'Could not load the list right now. Please try again.') + '</p>'; return; }
-  const have = new Set(((mcInfo() || {}).connections || []).map(c => String(c.base).toLowerCase()));
-  const show = () => {
-    const q = input.value.trim().toLowerCase();
-    const words = q.split(/\s+/).filter(Boolean);
-    const hits = list.filter(p => words.every(w => p.name.toLowerCase().includes(w))).slice(0, 40);
-    box.innerHTML = !q ? '<p class="learn-note">Start typing to search ' + list.length + ' health systems.</p>'
-      : hits.length ? hits.map(p => {
-          const on = have.has(p.base.toLowerCase());
-          return '<button class="mc-hit" ' + (on ? 'disabled' : '') + ' data-base="' + escapeHtml(p.base) + '"><span>' + escapeHtml(p.name) + '</span>' + (on ? '<em>Connected</em>' : '<i aria-hidden="true">›</i>') + '</button>';
-        }).join('')
-      : '<p class="learn-note">No matches. Try a shorter name, like “Atrium” or “Duke”.</p>';
-  };
-  input.addEventListener('input', show);
-  box.addEventListener('click', e => { const b = e.target.closest('.mc-hit'); if(b && !b.disabled){ connectMyChart(b.dataset.base); } });
-  show(); setTimeout(() => input.focus(), 50);
+  input.addEventListener('input', () => mcRunSearch(input, box));
+  setTimeout(() => input.focus(), 50);
 }
-async function connectMyChart(base){
-  if(OFF.demo || currentUserId === 'demo'){ showToast('MyChart needs a real account'); return; }
+async function connectMyChart(base, vendor, name){
+  if(OFF.demo || currentUserId === 'demo'){ showToast('Health record connections need a real account'); return; }
   if(!navigator.onLine){ showToast('Connect to the internet first'); return; }
   if(!base){ openProviderPicker(); return; }
   try{
-    const d = await mychartCall('start', { base });
-    if(d.error === 'not_configured'){ alert('The MyChart connection is not set up yet.'); return; }
+    const d = await mychartCall('start', { base, vendor: vendor || '', name: name || '' });
+    if(d.error === 'not_configured'){ alert('This connection is not set up yet. Please try again later.'); return; }
     if(!d.url) throw new Error('no url');
     location.href = d.url;
-  }catch(e){ console.error(e); alert('Could not start the MyChart connection. Please try again later.'); }
+  }catch(e){ console.error(e); alert('Could not start the connection. Please try again later.'); }
 }
 let mcSyncing = false;
 async function syncMyChart(manual){
