@@ -1,7 +1,7 @@
 # Health record connections
 
 Patients search for their hospital or clinic in **Care → Visit notes & medication changes** and sign in on that
-organization's own patient portal. The backend (`supabase/functions/mychart-connect` and `mychart-callback`) supports
+organization's own patient portal. The backend (`backend/functions/mychart-connect` and `mychart-callback`) supports
 these companies. **A company only shows up in the search once its secrets are added** in Supabase → Edge Functions → Secrets.
 
 Same for every company:
@@ -24,4 +24,4 @@ Same for every company:
 Optional per company (prefix `P`): `P_PRIVATE_KEY` / `P_KEY_ID` (otherwise the Epic key is reused for key-based sign-in),
 `P_SCOPES`, `P_FHIR_BASE`, `P_SECRET_MODE=post` (send the secret in the form body instead of HTTP Basic).
 
-The copies in `supabase/functions/` are for reference; they are deployed to Supabase separately.
+The copies in `backend/functions/` are reference copies (deliberately not in a `supabase/` folder, so Supabase’s GitHub integration never auto-deploys them; the callback must keep JWT verification off).
