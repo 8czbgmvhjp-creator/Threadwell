@@ -1,7 +1,7 @@
 {
   // IMPORTANT: "name" must match the Worker that beyondtoday.app is attached to
   // (Cloudflare dashboard → Workers & Pages → the Worker's name).
-  "name": "mycaretimeline",
+  "name": "beyondtoday",
   "main": "src/worker.js",
   "compatibility_date": "2025-11-01",
   "assets": {
