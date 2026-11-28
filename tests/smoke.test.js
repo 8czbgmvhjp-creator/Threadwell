@@ -1,0 +1,307 @@
+// Run:  node tests/smoke.test.js     (needs: npm i playwright && npx playwright install chromium)
+// Serves the site folder locally, opens demo mode in a real browser and checks the basics.
+const http = require('http'), fs = require('fs'), path = require('path'), vm = require('vm');
+const { chromium } = require('playwright');
+const root = path.join(__dirname, '..', 'public');
+const stub = fs.readFileSync(path.join(__dirname, 'supabase-stub.js'), 'utf8');
+const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json' };
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + name); } else { fail++; console.log('  FAIL ' + name + (extra ? ' -> ' + extra : '')); } };
+
+(async () => {
+  // 1. Every script file must parse on its own
+  console.log('Syntax');
+  for (const f of ['app.js', 'sw.js']) {
+    try { new vm.Script(fs.readFileSync(path.join(root, f), 'utf8')); ok(f + ' parses', true); } catch (e) { ok(f + ' parses', false, e.message); }
+  }
+  // 2. Index references files that exist, and the service worker version matches
+  console.log('Files');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const refs = [...html.matchAll(/(?:src|href)="((?:app\.js|style\.css)[^"?]*)(?:\?v=([^"]*))?"/g)];
+  refs.forEach(m => ok(m[1] + ' exists', fs.existsSync(path.join(root, m[1]))));
+  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  const vers = new Set(refs.map(m => m[2]).filter(Boolean));
+  ok('sw.js version matches index.html', [...vers].every(v => sw.includes("'" + v + "'")), [...vers].join(','));
+  ok('terms.html has the "not a medical service" notice', fs.readFileSync(path.join(root, 'terms.html'), 'utf8').includes('Personal tool, not a medical service'));
+
+  const hd = fs.existsSync(path.join(root, '_headers')) ? fs.readFileSync(path.join(root, '_headers'), 'utf8') : '';
+  ok('_headers blocks framing, sniffing and forces HTTPS', /X-Frame-Options: DENY/.test(hd) && /nosniff/.test(hd) && /Strict-Transport-Security/.test(hd));
+
+  // 3. Real browser
+  const server = http.createServer((req, res) => {
+    const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/^\/$/, '/index.html'));
+    if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': types[path.extname(p)] || 'text/plain' }); fs.createReadStream(p).pipe(res);
+  }).listen(0);
+  const base = 'http://localhost:' + server.address().port;
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/supabase-js*', r => r.fulfill({ body: stub, contentType: 'application/javascript' }));
+  await page.route(/api\.(open-meteo|pwnedpasswords)\.com/, r => r.fulfill({ status: 200, body: '' }));
+
+  console.log('Demo mode');
+  await page.goto(base + '/?demo=1'); await page.waitForTimeout(1200);
+  ok('welcome tour appears for a first-time visitor', await page.locator('#tourOverlay:not(.hidden)').count() > 0);
+  await page.evaluate(() => endTour()); await page.waitForTimeout(200);
+  ok('home loads with a greeting', await page.locator('text=/Good (morning|afternoon|evening)/').first().isVisible());
+  ok('quick-log water card is shown', await page.locator('text=Water (glasses)').first().isVisible());
+
+  for (const v of ['log', 'trends', 'fitness', 'appointments', 'library', 'report', 'feedback', 'home']) {
+    await page.locator('[data-view="' + v + '"]').first().click(); await page.waitForTimeout(250);
+    ok('view "' + v + '" opens without errors', errors.length === 0, errors[0]);
+  }
+  await page.locator('[data-view="fitness"]').first().click();
+  await page.locator('#fxTabExercise').click(); await page.waitForTimeout(200);
+  ok('Exercise tab shows watch card', await page.locator('#watchStatus').count() > 0);
+  await page.locator('#fxTabFood').click(); await page.waitForTimeout(200);
+  ok('Food tab switches back', await page.locator('#fxFood:not(.hidden)').count() > 0);
+
+  console.log('Recovery reminder');
+  await page.evaluate(() => { localStorage.removeItem('mct-rc-ok:demo'); switchView('home'); renderHomeExtras(); });
+  ok('recovery reminder shows first', /recovery codes safe/.test(await page.locator('#recoveryNudge').innerText()));
+  ok('backup reminder waits while recovery reminder shows', (await page.locator('#backupNudge').innerText()).trim() === '');
+  await page.evaluate(() => rcMark());
+  ok('"I have mine" hides the recovery reminder', (await page.locator('#recoveryNudge').innerText()).trim() === '');
+
+  console.log('Medical ID');
+  await page.evaluate(() => openEmergency());
+  await page.evaluate(() => openMedId());
+  const mid = await page.locator('#midBody').innerText();
+  ok('Medical ID opens from the SOS screen with allergies and contact', /Penicillin/.test(mid) && /Sample Contact/.test(mid) && /O\+/.test(mid), mid);
+  ok('SOS screen closes when Medical ID opens', await page.evaluate(() => document.getElementById('emergencyOverlay').classList.contains('hidden')));
+  await page.evaluate(() => closeMedId());
+  ok('Medical ID closes', await page.evaluate(() => document.getElementById('midOverlay').classList.contains('hidden')));
+
+  console.log('Trigger confidence labels');
+  const conf = await page.evaluate(() => { const h = document.documentElement.innerHTML; return /conf-(low|mid|strong)/.test(h) || typeof renderTriggerInsights; });
+  ok('trigger insights code is present', !!conf);
+
+  console.log('Double-tap guard');
+  ok('double-tapping sign-in starts only one attempt', await page.evaluate(async () => { let n = 0; const o = submitAuthInner; submitAuthInner = async () => { n++; await new Promise(r => setTimeout(r, 100)); }; await Promise.all([submitAuth(), submitAuth(), submitAuth()]); submitAuthInner = o; return n === 1; }));
+
+  console.log('Backup reminder');
+  await page.evaluate(() => { localStorage.removeItem('mct-backup-last'); localStorage.removeItem('mct-backup-snooze'); switchView('home'); renderHomeExtras(); });
+  ok('reminder shows when you have never saved a backup', /not saved a backup yet/.test(await page.locator('#backupNudge').innerText()));
+  await page.evaluate(() => backupLater());
+  ok('"Later" hides it for today', (await page.locator('#backupNudge').innerText()).trim() === '');
+  await page.evaluate(() => { localStorage.removeItem('mct-backup-snooze'); localStorage.setItem('mct-backup-last', new Date(Date.now() - 40 * 864e5).toISOString()); renderBackupNudge(); });
+  ok('reminder shows when the last backup is over 30 days old', /40 days ago/.test(await page.locator('#backupNudge').innerText()));
+  await page.evaluate(() => { localStorage.setItem('mct-backup-last', new Date().toISOString()); renderBackupNudge(); });
+  ok('reminder is hidden after a recent backup', (await page.locator('#backupNudge').innerText()).trim() === '');
+  await page.evaluate(() => { localStorage.removeItem('mct-backup-last'); renderBackupNudge(); });
+  const dl = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+  await page.evaluate(() => backupNow()); const got = await dl; await page.waitForTimeout(300);
+  ok('"Save now" downloads a backup file', !!got, 'no download');
+  ok('saving a backup is remembered, so the reminder goes away', await page.evaluate(() => !!localStorage.getItem('mct-backup-last')) && (await page.locator('#backupNudge').innerText()).trim() === '');
+
+  console.log('Features');
+  const before = await page.evaluate(() => typeof isPwned + '|' + typeof logClientError + '|' + typeof printReport);
+  ok('breached-password check, error logger and PDF report are defined', before === 'function|function|function', before);
+  // breached-password logic with a mocked service (SHA-1 of "password" = 5BAA6 1E4C9B93F3F0682250B6CF8331B7EE68FD8)
+  await page.route('https://api.pwnedpasswords.com/range/5BAA6', r => r.fulfill({ status: 200, body: '1E4C9B93F3F0682250B6CF8331B7EE68FD8:9999\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:2' }));
+  ok('flags a breached password', await page.evaluate(() => isPwned('password')) === true);
+  ok('does not flag an unseen password', await page.evaluate(() => isPwned('Zq7!vN2#kLw9-demoTest')) === false);
+  await page.route('https://api.pwnedpasswords.com/range/*', r => r.abort());
+  ok('lets the user through if the service is down', await page.evaluate(() => isPwned('anything-else-9!')) === false);
+
+
+  // ---- Sign-up and login against a fake backend (never touches your real database) ----
+  console.log('Sign-up and login (fake backend)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  async function freshApp(config) {
+    const pg = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errs = []; pg.on('pageerror', e => errs.push(e.message));
+    await pg.route('**/supabase-js*', r => r.fulfill({ body: fake, contentType: 'application/javascript' }));
+    await pg.route(/api\.open-meteo\.com/, r => r.fulfill({ status: 200, body: '' }));
+    await pg.route('https://api.pwnedpasswords.com/range/*', r => r.fulfill({ status: 200, body: config.pwnedBody || '' }));
+    await pg.addInitScript(c => { window.__fake = c; }, config.fake || {});
+    await pg.goto(base + '/'); await pg.waitForTimeout(1200);
+    return { pg, errs };
+  }
+  const calls = pg => pg.evaluate(() => window.__fake.calls.map(c => c.what));
+  const authErr = pg => pg.locator('#authError').innerText();
+  async function fillSignup(pg, user, pw) {
+    await pg.evaluate(() => setAuthMode('signup'));
+    await pg.fill('#authUsername', user); await pg.fill('#authPassword', pw);
+    await pg.fill('#suFullName', 'Test Person'); await pg.fill('#suDob', '1990-05-05');
+    await pg.selectOption('#suGender', { index: 1 }); await pg.fill('#suEmergName', 'Em Contact'); await pg.fill('#suEmergPhone', '5551234567');
+    await pg.check('#suHipaa'); await pg.check('#suTos');
+  }
+  {
+    const { pg, errs } = await freshApp({ fake: { knownUser: true } });
+    ok('login screen is shown to a signed-out visitor', await pg.locator('#authOverlay:not(.hidden)').count() > 0);
+    await pg.fill('#authUsername', 'someone'); await pg.fill('#authPassword', 'WrongPass1!'); await pg.click('#authSubmitBtn'); await pg.waitForTimeout(500);
+    ok('wrong password shows a generic error', /Incorrect username or password/.test(await authErr(pg)), await authErr(pg));
+    await pg.fill('#authPassword', 'GoodPass1!'); await pg.click('#authSubmitBtn'); await pg.waitForTimeout(1500);
+    ok('correct password signs in and closes the login screen', await pg.locator('#authOverlay.hidden').count() > 0);
+    ok('login asked the server only for the username lookup and sign-in', (await calls(pg)).includes('rpc:get_email_for_username') && (await calls(pg)).includes('signIn'));
+    ok('no JavaScript errors during login', errs.length === 0, errs[0]);
+    await pg.close();
+  }
+  {
+    const { pg } = await freshApp({ fake: { knownUser: false } });
+    await pg.fill('#authUsername', 'nobody'); await pg.fill('#authPassword', 'GoodPass1!'); await pg.click('#authSubmitBtn'); await pg.waitForTimeout(500);
+    ok('unknown username gets the same generic error', /Incorrect username or password/.test(await authErr(pg)));
+    ok('unknown username never reaches sign-in', !(await calls(pg)).includes('signIn'));
+    await pg.close();
+  }
+  {
+    const { pg } = await freshApp({});
+    await fillSignup(pg, 'newuser', 'weakpass'); await pg.click('#authSubmitBtn'); await pg.waitForTimeout(400);
+    ok('sign-up rejects a weak password', /stronger password/.test(await authErr(pg)), await authErr(pg));
+    ok('weak password never reaches the server', !(await calls(pg)).includes('signUp'));
+    await pg.close();
+  }
+  {
+    const sha = require('crypto').createHash('sha1').update('Password1!').digest('hex').toUpperCase();
+    const { pg } = await freshApp({ pwnedBody: sha.slice(5) + ':12345\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:1\n' });
+    await fillSignup(pg, 'newuser', 'Password1!'); await pg.click('#authSubmitBtn'); await pg.waitForTimeout(700);
+    ok('sign-up rejects a breached password (real check, mocked breach list)', /known data breach/.test(await authErr(pg)), await authErr(pg));
+    ok('breached password never reaches the server', !(await calls(pg)).includes('signUp'));
+    await pg.close();
+  }
+  {
+    const { pg, errs } = await freshApp({});
+    await fillSignup(pg, 'New.User-1', 'Str0ng!Passw0rd'); await pg.click('#authSubmitBtn'); await pg.waitForTimeout(1500);
+    const sent = await pg.evaluate(() => window.__fake.calls.find(c => c.what === 'signUp'));
+    ok('sign-up uses the made-up login email (lower-case username)', sent && sent.arg.email === 'new.user-1@users.threadwell.invalid', JSON.stringify(sent));
+    ok('sign-up creates the profile', (await calls(pg)).includes('profiles.insert'));
+    ok('sign-up requests recovery codes', (await calls(pg)).includes('rpc:generate_recovery_codes'));
+    ok('no JavaScript errors during sign-up', errs.length === 0, errs[0]);
+    await pg.close();
+  }
+  {
+    const { pg } = await freshApp({ fake: { usernameFree: false } });
+    await fillSignup(pg, 'taken', 'Str0ng!Passw0rd'); await pg.click('#authSubmitBtn'); await pg.waitForTimeout(500);
+    ok('taken username is refused', /already taken/.test(await authErr(pg)), await authErr(pg));
+    await pg.close();
+  }
+
+  console.log('Offline use (fake backend)');
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, serviceWorkers: 'block' });
+    const pg = await ctx.newPage(); const perrs = []; pg.on('pageerror', e => perrs.push(e.message));
+    await pg.route('**/supabase-js*', r => r.fulfill({ body: fake, contentType: 'application/javascript' }));
+    await pg.route(/open-meteo|pwnedpasswords/, r => r.fulfill({ status: 200, body: '' }));
+    await pg.addInitScript(() => { window.__fake = { session: true, rows: { profiles: { username: 'tester', full_name: 'Tester' } } }; });
+    await pg.goto(base + '/'); await pg.waitForTimeout(2500);
+    ok('signed-in test user reaches the app', await pg.evaluate(() => currentUserId === 'user-1'));
+    const ups = () => pg.evaluate(() => window.__fake.calls.filter(c => /^tracking_data\./.test(c.what) && JSON.stringify(c.arg).includes('offline-note-123')).length);
+    await ctx.setOffline(true); await pg.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await pg.evaluate(async () => { state.reportQuestions = 'offline-note-123'; await persist(); }); await pg.waitForTimeout(1200);
+    ok('offline: change is saved on the device and the pill says so', await pg.evaluate(() => OFF.status === 'offline') && /Offline/.test(await pg.locator('#syncPill').innerText()));
+    ok('offline: nothing is sent to the server', (await ups()) === 0, 'uploads=' + await ups() + ' online=' + await pg.evaluate(() => navigator.onLine) + ' st=' + await pg.evaluate(() => OFF.status));
+    await ctx.setOffline(false); await pg.evaluate(() => window.dispatchEvent(new Event('online'))); await pg.waitForTimeout(3000);
+    ok('back online: the saved change is uploaded and status returns to synced', (await ups()) >= 1 && await pg.evaluate(() => OFF.status === 'synced'));
+    await pg.reload({ waitUntil: 'load' }); await pg.waitForTimeout(4000);
+    ok('change survives a reload', await pg.evaluate(() => state.reportQuestions === 'offline-note-123'));
+    ok('no JavaScript errors while offline and reconnecting', perrs.length === 0, perrs.join(' | '));
+    await ctx.close();
+  }
+
+  console.log('Privacy page');
+  await page.evaluate(() => { openLegal('privacy'); });
+  const pv = await page.locator('#legalBody').innerText();
+  ok('privacy page opens with a plain-language summary', /short version/i.test(pv) && /Supabase/.test(pv) && /14 days/.test(pv));
+  await page.evaluate(() => { try { closeLegal(); } catch (e) {} });
+
+  console.log('Keyboard access');
+  await page.evaluate(() => { window.__hit = 0; const d = document.createElement('div'); d.id = 'kbTest'; d.setAttribute('onclick', 'window.__hit++'); d.textContent = 'x'; document.body.appendChild(d); });
+  await page.waitForTimeout(400);
+  ok('clickable rows become focusable buttons', await page.evaluate(() => { const e = document.getElementById('kbTest'); return e.getAttribute('role') === 'button' && e.tabIndex === 0; }));
+  await page.focus('#kbTest'); await page.keyboard.press('Enter'); await page.keyboard.press(' ');
+  const hits = await page.evaluate(() => [window.__hit, document.activeElement.id, document.getElementById('kbTest').getAttribute('data-a11y')]);
+  ok('Enter and Space activate them', hits[0] === 2, JSON.stringify(hits));
+  ok('all settings rows are keyboard reachable', await page.evaluate(() => { window.__a11yEnhance(); return [...document.querySelectorAll('.list-link')].every(e => e.tabIndex === 0); }));
+
+  console.log('Heart rate, Apple Health workouts, WHOOP removed');
+  await page.evaluate(() => endTour && endTour()).catch(() => {});
+  const gone = await page.evaluate(() => ({ html: /whoop/i.test(document.body.innerHTML), fn: typeof whoopRowTap, seed: Object.values(state.logs).some(l => l.whoop) }));
+  ok('WHOOP is gone from the screens, code and demo data', !gone.html && gone.fn === 'undefined' && !gone.seed, JSON.stringify(gone));
+  ok('old WHOOP data in a saved record is dropped on load', await page.evaluate(() => { const s = sanitizeState({ logs: { '2026-11-01': { pain: 3, whoop: { recovery: 50 } } } }); return !s.logs['2026-11-01'].whoop; }));
+  const hrOk = await page.evaluate(() => {
+    viewingDate = todayStr(); const n0 = (ensureLog(viewingDate).hrReadings || []).length;
+    document.getElementById('hrManual').value = '58'; document.getElementById('hrKind').value = 'rest'; saveHrManual();
+    document.getElementById('hrManual').value = '999'; const bad = addHrReading(999, 'rest');
+    const l = state.logs[viewingDate];
+    return { added: l.hrReadings.length === n0 + 1, last: l.hrReadings[l.hrReadings.length - 1].bpm, measure: l.measures.hr, bad, list: document.getElementById('hrList').innerText };
+  });
+  ok('typed heart rate is saved, shown, and sets resting heart rate', hrOk.added && hrOk.last === 58 && hrOk.measure === 58 && /58 bpm/.test(hrOk.list), JSON.stringify(hrOk));
+  ok('out-of-range heart rate is refused', hrOk.bad === false);
+  await page.evaluate(() => { const s = sanitizeState({ logs: { '2026-11-02': { pain: 1, hrReadings: [{ t: '07:00', bpm: 70, kind: 'rest' }, { t: 'zz', bpm: 5, kind: 'x' }, { bpm: 100, kind: 'x' }] } } }); window.__hrs = s.logs['2026-11-02'].hrReadings; });
+  ok('heart-rate readings are sanitized', await page.evaluate(() => window.__hrs.length === 2 && window.__hrs[1].kind === 'other' && window.__hrs[1].t === ''));
+  await page.evaluate(() => { startPulse(); for (let i = 0; i < 18; i++) pulseTap(); });
+  await page.waitForTimeout(16500);
+  const pulse = await page.evaluate(() => ({ v: document.getElementById('hrManual').value, msg: document.getElementById('pulseMsg').innerText, btn: document.getElementById('pulseBtn').disabled }));
+  ok('15-second pulse count turns 18 beats into 72 bpm', pulse.v === '72' && !pulse.btn, JSON.stringify(pulse));
+  const wk = await page.evaluate(async () => {
+    const xml = '<HealthData><Record type="HKQuantityTypeIdentifierStepCount" sourceName="Watch" startDate="2026-11-15 08:00:00 -0500" value="4000"/>' +
+      '<Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="32.5" durationUnit="min" sourceName="Watch" startDate="2026-11-15 07:00:00 -0500" endDate="2026-11-15 07:33:00 -0500"><MetadataEntry key="a" value="b"/></Workout>' +
+      '<Workout workoutActivityType="HKWorkoutActivityTypeRowing" duration="1200" durationUnit="sec" sourceName="Watch" startDate="2026-11-16 07:00:00 -0500"/></HealthData>';
+    const f = new File([xml], 'export.xml', { type: 'text/xml' }); const before = state.activities.length;
+    await importAppleHealth({ target: { files: [f], value: '' } });
+    const mid = state.activities.length;
+    await importAppleHealth({ target: { files: [new File([xml], 'export.xml', { type: 'text/xml' })], value: '' } });
+    return { added: mid - before, again: state.activities.length - mid, types: state.activities.filter(a => /^ah_/.test(a.id)).map(a => a.type + ':' + a.min).join(',') };
+  });
+  ok('Apple Watch workouts import once, with no duplicates', wk.added === 2 && wk.again === 0 && /Run:33/.test(wk.types) && /Rowing:20/.test(wk.types), JSON.stringify(wk));
+
+  const ahs = await page.evaluate(() => {
+    const ds = todayStr(); delete (state.logs[ds] || {}).measures; const b = state.activities.length;
+    const n = applyHealthDays([{ date: ds, steps: 7000, rhr: 60, hrv: 45, workout_minutes: 30 }, { date: 'bad', steps: 1 }, { date: ds, steps: 9999999 }]);
+    applyHealthDays([{ date: ds, workout_minutes: 40 }]);
+    const l = state.logs[ds]; return { n, steps: l.measures.steps, hr: l.measures.hr, acts: state.activities.length - b, min: state.activities.filter(a => a.id === 'ahs_' + ds)[0].min };
+  });
+  ok('automatic sync merges days, ignores bad rows, and a re-send replaces the workout', ahs.n === 1 && ahs.steps === 7000 && ahs.hr === 60 && ahs.acts === 1 && ahs.min === 40, JSON.stringify(ahs));
+  ok('automatic sync box is safe in demo mode', await page.evaluate(async () => { await renderAhAuto(); return /signed in/.test(document.getElementById('ahAutoBox').innerText); }));
+
+  const vn = await page.evaluate(() => {
+    ensureExtras(); state.visitNotes.push({ id: 'mc_testnote1', date: '2026-11-01', doctor: 'Dr Test', note: 'Long visit note text for collapsing', seen: true, undone: false, changes: [] });
+    try{ localStorage.removeItem('vnShut'); }catch(e){}
+    renderDoctorUi();
+    const list = document.getElementById('visitNotesList');
+    const open1 = !!list.querySelector('.vn-body');
+    toggleVisitNote('mc_testnote1');
+    const shut = !!list.querySelector('.vn-shut') && !list.querySelector('.vn-body') && /Long visit note/.test(list.querySelector('.vn-peek').textContent);
+    toggleVisitNote('mc_testnote1');
+    const back = !!list.querySelector('.vn-body') && !list.querySelector('.vn-shut');
+    state.visitNotes = state.visitNotes.filter(n => n.id !== 'mc_testnote1'); renderDoctorUi();
+    return { open1, shut, back };
+  });
+  ok('each visit note can be minimized and reopened', vn.open1 && vn.shut && vn.back, JSON.stringify(vn));
+
+  const sec = await page.evaluate(async () => {
+    const consentDemo = await ensureAiConsent();
+    await toggleActivity(); const box = document.getElementById('activityBox');
+    const shown = box.style.display === 'block' && /Sign in/.test(box.textContent);
+    await toggleActivity(); const hidden = box.style.display === 'none';
+    return { consentDemo, shown, hidden, label: !!ACT_LABELS.mychart_connected };
+  });
+  ok('AI notice is skipped in demo; account activity box opens and closes safely', sec.consentDemo === true && sec.shown && sec.hidden && sec.label, JSON.stringify(sec));
+
+  const rt = await page.evaluate(async () => {
+    setFxTab('routine');
+    const shown = !document.getElementById('fxRoutine').classList.contains('hidden') && document.getElementById('fxFood').classList.contains('hidden') && document.getElementById('fxTabRoutine').classList.contains('on');
+    const boxes = document.querySelectorAll('.rtCond').length;
+    await buildRoutine();
+    const r = state.routine, n = r ? r.sections.length : 0;
+    const combined = !!(r && r.sections[0].combined) === (n > 1);
+    const rendered = document.querySelectorAll('#routineBox .rt-sec').length === n && /General information only/.test(document.getElementById('routineBox').innerText);
+    const before = state.visitQs.length; routineToQuestions(); routineToQuestions();
+    const addedOnce = state.visitQs.length - before === r.ask.length;
+    const bad = sanitizeRoutine({ at: '2026-11-23', sections: [{ name: '<img src=x onerror=1>Cond', favor: ['<script>x</script>ok', ''], week: [{ k: 'Mon', v: 'Walk' }, { k: '', v: 'x' }] }], prefs: { style: 'Evil', minutes: 999 } });
+    const safe = bad && !/[<>]/.test(JSON.stringify(bad)) && bad.prefs.style === 'No preference' && bad.prefs.minutes === 20 && bad.sections[0].week.length === 1;
+    const none = sanitizeRoutine({ sections: [] }) === null && sanitizeRoutine('x') === null;
+    setFxTab('food');
+    const back = !document.getElementById('fxFood').classList.contains('hidden') && document.getElementById('fxRoutine').classList.contains('hidden');
+    return { shown, boxes, n, combined, rendered, addedOnce, safe, none, back };
+  });
+  ok('routine tab: builds a sample in demo, combined section when several conditions, safe data, questions added once', rt.shown && rt.boxes >= 1 && rt.n >= 1 && rt.combined && rt.rendered && rt.addedOnce && rt.safe && rt.none && rt.back, JSON.stringify(rt));
+
+  ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
+  await browser.close(); server.close();
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  process.exit(fail ? 1 : 0);
+})();

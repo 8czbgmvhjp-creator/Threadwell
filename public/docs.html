@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beyond Today — Documentation</title><meta name="description" content="Public documentation for Beyond Today, a personal health tracking app: what it does, how patient-portal (MyChart) records are used, security and privacy."><link rel="icon" href="logo.svg" type="image/svg+xml"><style>:root{--bg:#f6f5f0;--card:#fff;--ink:#1c2a27;--soft:#5b6b66;--line:#dfe3df;--brand:#1F4F4B}
+@media(prefers-color-scheme:dark){:root{--bg:#141817;--card:#1d2321;--ink:#eef2ef;--soft:#a3b0ab;--line:#33403c;--brand:#6fc2b4}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
+main{max-width:760px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:6px}header img{width:56px;height:56px;border-radius:14px}
+h1{font-size:26px;margin:0}h2{font-size:20px;margin:28px 0 6px}p,li{margin:0 0 10px}ul{padding-left:20px}.soft{color:var(--soft)}a{color:var(--brand)}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 14px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--soft);font-weight:600}</style></head><body><main>
+<header><img src="logo.svg" alt="Beyond Today logo"><div><h1>Beyond Today</h1><div class="soft">Better than yesterday.</div></div></header>
+<p class="soft">Public documentation · Last updated November 28, 2026 · <a href="https://beyondtoday.app/">Open the app</a> · <a href="terms.html">Terms &amp; Privacy</a></p>
+
+<h2>What it is</h2>
+<p>Beyond Today is a private, phone-first web app for people living with chronic conditions. People log symptoms, pain, energy, mood, sleep, medications and appointments, then see trends and build a clear summary to share with their clinician. It is a tracking and organization tool. It does not diagnose, treat or give medical advice, and it is not for emergencies.</p>
+
+<h2>Who it is for</h2>
+<p>Adults (18+) managing one or more long-term conditions who want a single place to record how they feel and to prepare for visits. Each person has their own account and sees only their own information.</p>
+
+<h2>Main features</h2>
+<ul>
+<li><b>Daily log:</b> symptoms and severity, possible triggers, sleep, notes and photos.</li>
+<li><b>Trends and insights:</b> charts and plain-language patterns drawn only from the person's own entries.</li>
+<li><b>Medications and appointments:</b> reminders, pills left and refill dates.</li>
+<li><b>Doctor reports:</b> a printable or shareable visit summary that the person chooses to send.</li>
+<li><b>Food and exercise:</b> activity, steps, meals and general routines for the conditions a person tracks.</li>
+<li><b>Apple Health sync (optional):</b> daily steps, resting heart rate and workout summaries.</li>
+<li><b>Patient-portal connection (optional):</b> bring visit notes and medication changes from one or more health systems (Epic MyChart or athenahealth) into the person's own timeline (details below).</li>
+</ul>
+
+<h2>Health record connections (Epic MyChart and athenahealth)</h2>
+<p>Connecting is always the patient's choice and is done through the health system's own patient-portal sign-in and consent screen. People can search for their hospital or clinic and connect more than one. Beyond Today never sees the patient's portal password. It uses the SMART on FHIR standard (OAuth 2.0 with PKCE) against the Epic on FHIR and athenahealth FHIR R4 APIs.</p>
+<table><tr><th>Record data</th><th>Used for</th></tr>
+<tr><td>Patient (name and identifier)</td><td>Identify the connected patient record</td></tr>
+<tr><td>MedicationRequest (active medications)</td><td>Show medication changes in the person's own timeline</td></tr>
+<tr><td>DocumentReference and Binary (clinical notes)</td><td>Show recent visit notes to the person</td></tr>
+<tr><td>Encounter</td><td>Show visit dates alongside notes</td></tr></table>
+<ul>
+<li>Access is read-only. The app never writes to a patient's chart.</li>
+<li>Records are shown only to the patient who connected them. They are not sold, shared, or used for advertising.</li>
+<li>A patient can disconnect at any time, and can delete their account and all stored data from Settings.</li>
+</ul>
+
+<h2>Security</h2>
+<ul>
+<li>Data is encrypted in transit (HTTPS) and at rest, with row-level access rules so each account can read only its own data.</li>
+<li>Optional two-step sign-in with an authenticator app, recovery codes, and an app-lock PIN.</li>
+<li>An activity record of account events (sign-ins, exports, connections) that contains no health content, kept for one year.</li>
+<li>Inactive accounts are deleted automatically after a long period; people can delete their account any time.</li>
+<li>AI features (an assistant and a routine builder) are off until the person agrees, send only the text they type or anonymous summary values, and never include names or other identifying details.</li>
+</ul>
+
+<h2>Privacy</h2>
+<p>The full policy is in <a href="terms.html#privacy">Privacy Policy</a>. In short: the information a person enters is theirs, is used only to run the app for them, and is never sold or used for advertising.</p>
+
+<h2>Getting help</h2>
+<p>Use <b>Feedback</b> in the app (More → Feedback) for questions, problems or data requests.</p>
+<p class="soft">Beyond Today is a tracking and organization tool. It does not provide medical advice, diagnosis or treatment. In an emergency call 911 or your local emergency number.</p>
+</main></body></html>

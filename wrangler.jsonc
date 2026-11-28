@@ -1,0 +1,16 @@
+{
+  // IMPORTANT: "name" must match the Worker that beyondtoday.app is attached to
+  // (Cloudflare dashboard → Workers & Pages → the Worker's name).
+  "name": "mycaretimeline",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "APP_VERSION": "20261126c"
+  },
+  "observability": { "enabled": true }
+}

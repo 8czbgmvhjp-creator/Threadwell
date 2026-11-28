@@ -1,0 +1,2 @@
+// Minimal stand-in for the Supabase browser library so tests run offline in demo mode.
+window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),getUser:async()=>({data:{user:null}})},from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:null})})})}),rpc:async()=>({data:null}),functions:{invoke:async()=>({data:null})}})};
