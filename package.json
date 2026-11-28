@@ -1,0 +1,14 @@
+{
+  "name": "beyond-today",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Beyond Today: chronic condition tracker (Cloudflare Worker + static app)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node tests/smoke.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

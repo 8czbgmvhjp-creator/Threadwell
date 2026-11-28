@@ -1,0 +1,12 @@
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "alg": "RS384",
+      "use": "sig",
+      "kid": "mct-prod-2026-11-22",
+      "n": "rNZCX7BwPIB44qCTi6HX1w0RpsqaNudn-J7OnznMefgEQnto1mDXG7-vxslmmT2QX65JeaxWzbLamIpPyNlxEytsJUB0JOJREzPoXcqsZY6Mv7S103b6Tx3CSmXc8yyOgQ1nMTf2Ki7IzmEkmXrTlBd_2adIUY95gn0IrSxvXPHapSq3AMbHuCXBXsiBXL5fpblTbUaOo63N4LHtuN6zlJ7cPdc00u5cKbbmUa-mLI3tejNvXf49AIQiPjfXTUAF67_TK5OtSSmMmDt3_6Bx9030sYpDH5OsoOU8LKooYacXQcmZXFJgSJtnZ7LOXxA3bg2rG2GXg2DODXZDz-9Qbw",
+      "e": "AQAB"
+    }
+  ]
+}
