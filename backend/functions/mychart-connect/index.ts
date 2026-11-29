@@ -20,6 +20,7 @@ type Provider = { name: string; base: string; vendor: VendorId; place?: string }
 type Cfg = {
   vendor: VendorId; label: string; env: string; clientId: string; secret: string; secretMode: "basic" | "post";
   pem: string; kid: string; base: string; redirect: string; scopes: string; kind: "fhir" | "claims";
+  auth: "key" | "secret" | "public";
 };
 
 // ---------- per-company settings ----------
@@ -33,18 +34,18 @@ function epicCfg(): Cfg {
     base: normBase(sb ? (env("EPIC_FHIR_BASE_SANDBOX") || "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4") : env("EPIC_FHIR_BASE")),
     redirect: REDIRECT(),
     scopes: env("EPIC_SCOPES") || "openid fhirUser patient/Patient.read patient/MedicationRequest.read patient/DocumentReference.read patient/Binary.read patient/Encounter.read",
-    kind: "fhir",
+    kind: "fhir", auth: "key",
   };
 }
 // Generic settings for the other companies. Secrets per company, with prefix P:
 //   P_CLIENT_ID (required), P_CLIENT_SECRET (if they gave one), P_PRIVATE_KEY + P_KEY_ID (optional, else the Epic key is reused),
 //   P_ENV ("sandbox"/"preview" for test credentials), P_SCOPES, P_FHIR_BASE, P_DIRECTORY_URL, P_SECRET_MODE ("post").
 const VENDORS: Record<Exclude<VendorId, "epic">, { prefix: string; label: string; scopes: string; kind?: "claims";
-  prodBase?: string; testBase?: string; directory?: string; single?: string }> = {
+  prodBase?: string; testBase?: string; directory?: string; single?: string; noSecret?: "public" | "key" }> = {
   athena:   { prefix: "ATHENA", label: "athenahealth", scopes: STD_SCOPES,
               prodBase: "https://api.platform.athenahealth.com/fhir/r4", testBase: "https://api.preview.platform.athenahealth.com/fhir/r4",
               single: "athenahealth (clinics & doctor's offices)" },
-  oracle:   { prefix: "ORACLE", label: "Oracle Health", scopes: STD_SCOPES,
+  oracle:   { prefix: "ORACLE", label: "Oracle Health", scopes: STD_SCOPES, noSecret: "public",
               directory: "https://raw.githubusercontent.com/oracle-samples/ignite-endpoints/refs/heads/main/oracle_health_fhir_endpoints/millennium_patient_r4_endpoints.json" },
   nextgen:  { prefix: "NEXTGEN", label: "NextGen", scopes: STD_SCOPES,
               prodBase: "https://fhir.nextgen.com/nge/prod/fhir-api-r4/fhir/r4", directory: "https://services.fhir.nextgen.com/FhirServiceBaseBundle-R4" },
@@ -68,9 +69,12 @@ function cfg(vendor?: string): Cfg {
     pem: pemOf(P + "_PRIVATE_KEY") || e.pem, kid: env(P + "_KEY_ID") || (pemOf(P + "_PRIVATE_KEY") ? "" : e.kid),
     base: normBase(env(P + "_FHIR_BASE") || (test ? (v.testBase || v.prodBase) : v.prodBase) || ""),
     redirect: REDIRECT(), scopes: env(P + "_SCOPES") || v.scopes, kind: v.kind || "fhir",
+    // P_AUTH can force "public" | "key" | "secret"; otherwise: secret if given, else the company default (key = reuse the Epic key)
+    auth: (["public", "key", "secret"].includes(env(P + "_AUTH")) ? env(P + "_AUTH")
+      : env(P + "_CLIENT_SECRET") ? "secret" : pemOf(P + "_PRIVATE_KEY") ? "key" : (v.noSecret || "key")) as Cfg["auth"],
   };
 }
-const configured = (c: Cfg) => !!(c.clientId && (c.secret || c.pem));
+const configured = (c: Cfg) => !!(c.clientId && (c.auth === "public" || (c.auth === "secret" ? c.secret : c.pem)));
 // Connections saved before company tags existed
 function vendorOf(base: string): VendorId {
   let h = ""; try { h = new URL(base).hostname.toLowerCase(); } catch (_) { /* ignore */ }
@@ -202,7 +206,10 @@ async function clientAssertion(c: Cfg, tokenUrl: string): Promise<string> {
 }
 async function tokenRequest(c: Cfg, tokenUrl: string, params: Record<string, string>) {
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", Accept: "application/json" };
-  if (c.secret) {   // client secret: HTTP Basic (default) or in the form body
+  if (c.auth === "public") {   // public client: client_id + PKCE code_verifier, no secret
+    return await fetch(tokenUrl, { method: "POST", headers, body: new URLSearchParams({ ...params, client_id: c.clientId }) });
+  }
+  if (c.auth === "secret" && c.secret) {   // client secret: HTTP Basic (default) or in the form body
     if (c.secretMode === "post") return await fetch(tokenUrl, { method: "POST", headers, body: new URLSearchParams({ ...params, client_id: c.clientId, client_secret: c.secret }) });
     headers.Authorization = "Basic " + btoa(encodeURIComponent(c.clientId) + ":" + encodeURIComponent(c.secret));
     return await fetch(tokenUrl, { method: "POST", headers, body: new URLSearchParams(params) });

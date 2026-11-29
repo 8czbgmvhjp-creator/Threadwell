@@ -25,3 +25,6 @@ Optional per company (prefix `P`): `P_PRIVATE_KEY` / `P_KEY_ID` (otherwise the E
 `P_SCOPES`, `P_FHIR_BASE`, `P_SECRET_MODE=post` (send the secret in the form body instead of HTTP Basic).
 
 The copies in `backend/functions/` are reference copies (deliberately not in a `supabase/` folder, so Supabase’s GitHub integration never auto-deploys them; the callback must keep JWT verification off).
+
+## Public clients (no secret)
+Oracle Health patient apps get a Client ID only. The backend uses the public-client flow (client_id + PKCE) for Oracle by default. Any company can be forced with `P_AUTH` = `public` | `secret` | `key`.
