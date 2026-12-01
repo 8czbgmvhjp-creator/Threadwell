@@ -13,6 +13,10 @@ const normBase = (s: unknown) => String(s || "").trim().replace(/\/+$/, "");
 const env = (k: string) => (Deno.env.get(k) || "").trim();
 const pemOf = (k: string) => (Deno.env.get(k) || "").replace(/\\n/g, "\n");
 const REDIRECT = () => env("MYCHART_REDIRECT_URI") || "https://xebaboioiydakvjbqvhq.supabase.co/functions/v1/mychart-callback";
+// Labs, problem list and allergies: only requested once that company's app registration includes them
+// (set P_CLINICAL=1, e.g. EPIC_CLINICAL=1), because some companies reject a sign-in that asks for unapproved scopes.
+const CLINICAL_SCOPES = "patient/Observation.read patient/Condition.read patient/AllergyIntolerance.read";
+const withClinical = (scopes: string, P: string) => env(P + "_CLINICAL") === "1" && !scopes.includes("Observation.read") ? scopes + " " + CLINICAL_SCOPES : scopes;
 const STD_SCOPES = "openid fhirUser launch/patient offline_access patient/Patient.read patient/MedicationRequest.read patient/DocumentReference.read patient/Binary.read patient/Encounter.read";
 
 type VendorId = "epic" | "athena" | "oracle" | "nextgen" | "veradigm" | "ecw" | "meditech" | "medicare" | "va";
@@ -33,7 +37,7 @@ function epicCfg(): Cfg {
     pem: pemOf(sb ? "EPIC_PRIVATE_KEY_SANDBOX" : "EPIC_PRIVATE_KEY"), kid: env(sb ? "EPIC_KEY_ID_SANDBOX" : "EPIC_KEY_ID"),
     base: normBase(sb ? (env("EPIC_FHIR_BASE_SANDBOX") || "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4") : env("EPIC_FHIR_BASE")),
     redirect: REDIRECT(),
-    scopes: env("EPIC_SCOPES") || "openid fhirUser patient/Patient.read patient/MedicationRequest.read patient/DocumentReference.read patient/Binary.read patient/Encounter.read",
+    scopes: withClinical(env("EPIC_SCOPES") || "openid fhirUser patient/Patient.read patient/MedicationRequest.read patient/DocumentReference.read patient/Binary.read patient/Encounter.read", "EPIC"),
     kind: "fhir", auth: "key",
   };
 }
@@ -68,7 +72,7 @@ function cfg(vendor?: string): Cfg {
     clientId: env(P + "_CLIENT_ID"), secret: env(P + "_CLIENT_SECRET"), secretMode: env(P + "_SECRET_MODE") === "post" ? "post" : "basic",
     pem: pemOf(P + "_PRIVATE_KEY") || e.pem, kid: env(P + "_KEY_ID") || (pemOf(P + "_PRIVATE_KEY") ? "" : e.kid),
     base: normBase(env(P + "_FHIR_BASE") || (test ? (v.testBase || v.prodBase) : v.prodBase) || ""),
-    redirect: REDIRECT(), scopes: env(P + "_SCOPES") || v.scopes, kind: v.kind || "fhir",
+    redirect: REDIRECT(), scopes: v.kind === "claims" ? (env(P + "_SCOPES") || v.scopes) : withClinical(env(P + "_SCOPES") || v.scopes, P), kind: v.kind || "fhir",
     // P_AUTH can force "public" | "key" | "secret"; otherwise: secret if given, else the company default (key = reuse the Epic key)
     auth: (["public", "key", "secret"].includes(env(P + "_AUTH")) ? env(P + "_AUTH")
       : env(P + "_CLIENT_SECRET") ? "secret" : pemOf(P + "_PRIVATE_KEY") ? "key" : (v.noSecret || "key")) as Cfg["auth"],
@@ -222,6 +226,7 @@ async function tokenRequest(c: Cfg, tokenUrl: string, params: Record<string, str
   return await fetch(tokenUrl, { method: "POST", headers, body });
 }
 
+
 const cors = { "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") ?? "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Vary": "Origin" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const ymd = (s: unknown) => (/^\d{4}-\d{2}-\d{2}/.test(String(s || "")) ? String(s).slice(0, 10) : "");
@@ -313,13 +318,87 @@ async function pullMedicareMeds(base: string, patient: string, token: string) {
   return out;
 }
 
+// ---------- labs, diagnoses, allergies ----------
+// Optional: a hospital that did not grant these scopes (or does not support them) just returns nothing,
+// and the rest of the sync still succeeds.
+async function optional<T>(f: () => Promise<T>, empty: T): Promise<T> {
+  try { return await f(); }
+  catch (e) { const m = (e as Error).message; if (m === "unauthorized" || m === "busy") throw e; return empty; }
+}
+const ccText = (cc: any) => String(cc?.text || (cc?.coding || []).find((x: any) => x?.display)?.display || "").replace(/\s+/g, " ").trim();
+async function searchAll(url: string, token: string, max = 200) {
+  const out: any[] = []; let next: string | null = url, pages = 0; const origin = new URL(url).origin;
+  while (next && pages < 3 && out.length < max) {
+    const j: any = await (await fhir(next, token)).json(); pages++;
+    for (const e of (j.entry || [])) if (e?.resource) out.push(e.resource);
+    const n = (j.link || []).find((l: any) => l?.relation === "next")?.url || null;
+    next = n && new URL(n, url).origin === origin ? n : null;   // never follow paging links off the record holder's server
+  }
+  return out.slice(0, max);
+}
+function labRow(o: any) {
+  if (!o || o.resourceType !== "Observation" || ["entered-in-error", "cancelled"].includes(o.status)) return null;
+  const name = ccText(o.code).slice(0, 80); if (!name) return null;
+  const date = ymd(o.effectiveDateTime || o.effectivePeriod?.start || o.issued); if (!date) return null;
+  const q = o.valueQuantity; let value = "", num: number | null = null, unit = "";
+  if (q && typeof q.value === "number") { num = q.value; value = String(q.value); unit = String(q.unit || q.code || "").slice(0, 20); }
+  else if (o.valueString) value = String(o.valueString).slice(0, 60);
+  else if (o.valueCodeableConcept) value = ccText(o.valueCodeableConcept).slice(0, 60);
+  if (!value) return null;
+  const rr = (o.referenceRange || [])[0] || {};
+  const low = typeof rr.low?.value === "number" ? rr.low.value : null, high = typeof rr.high?.value === "number" ? rr.high.value : null;
+  const flagCode = String(o.interpretation?.[0]?.coding?.[0]?.code || "").toUpperCase();
+  const flag = /^(H|HH|HU|>|A|AA)$/.test(flagCode) ? (flagCode.startsWith("A") ? "abnormal" : "high") : /^(L|LL|LU|<)$/.test(flagCode) ? "low"
+    : (num !== null && high !== null && num > high) ? "high" : (num !== null && low !== null && num < low) ? "low" : "";
+  return { name, date, value, num, unit, low, high, range: String(rr.text || (low !== null || high !== null ? `${low ?? ""}–${high ?? ""}` : "")).slice(0, 40), flag };
+}
+async function pullLabs(base: string, patient: string, token: string, vendor: string) {
+  const since = new Date(Date.now() - 2 * 365 * 86400000).toISOString().slice(0, 10);
+  const list = await searchAll(withPractice(`${base}/Observation?patient=${encodeURIComponent(patient)}&category=laboratory&date=ge${since}&_count=100`, vendor, patient), token, 250);
+  const rows = list.map(labRow).filter(Boolean) as any[];
+  const seen = new Set<string>();
+  return rows.filter((r) => { const k = (r.name + "|" + r.date + "|" + r.value).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 200);
+}
+async function pullConditions(base: string, patient: string, token: string, vendor: string) {
+  const list = await searchAll(withPractice(`${base}/Condition?patient=${encodeURIComponent(patient)}&category=problem-list-item&_count=100`, vendor, patient), token, 100);
+  const seen = new Set<string>(), out: any[] = [];
+  for (const c of list) {
+    if (c?.resourceType !== "Condition" || c.verificationStatus?.coding?.[0]?.code === "entered-in-error" || c.verificationStatus?.coding?.[0]?.code === "refuted") continue;
+    const name = ccText(c.code).slice(0, 80); if (!name || seen.has(name.toLowerCase())) continue; seen.add(name.toLowerCase());
+    const status = String(c.clinicalStatus?.coding?.[0]?.code || "").toLowerCase();
+    out.push({ name, status: ["resolved", "inactive", "remission"].includes(status) ? status : "active", since: ymd(c.onsetDateTime || c.recordedDate) });
+  }
+  return out.slice(0, 60);
+}
+async function pullAllergies(base: string, patient: string, token: string, vendor: string) {
+  const list = await searchAll(withPractice(`${base}/AllergyIntolerance?patient=${encodeURIComponent(patient)}&_count=100`, vendor, patient), token, 60);
+  const seen = new Set<string>(), out: any[] = [];
+  for (const a of list) {
+    if (a?.resourceType !== "AllergyIntolerance" || a.verificationStatus?.coding?.[0]?.code === "entered-in-error") continue;
+    const status = String(a.clinicalStatus?.coding?.[0]?.code || "active").toLowerCase(); if (status !== "active") continue;
+    const name = ccText(a.code).slice(0, 80); if (!name || seen.has(name.toLowerCase())) continue; seen.add(name.toLowerCase());
+    const reaction = ccText(a.reaction?.[0]?.manifestation?.[0]).slice(0, 60);
+    out.push({ name, reaction, severity: String(a.criticality === "high" ? "high" : a.reaction?.[0]?.severity || "").slice(0, 12) });
+  }
+  return out.slice(0, 40);
+}
+async function pullClinical(base: string, patient: string, token: string, vendor: string) {
+  const [labs, conditions, allergies] = await Promise.all([
+    optional(() => pullLabs(base, patient, token, vendor), [] as any[]),
+    optional(() => pullConditions(base, patient, token, vendor), [] as any[]),
+    optional(() => pullAllergies(base, patient, token, vendor), [] as any[]),
+  ]);
+  return { labs, conditions, allergies };
+}
+
 async function syncOne(db: any, uid: string, row: Row) {
   const vendor = rowVendor(row), vc = cfg(vendor);
   let a = await accessToken(db, uid, row);
   if (!a.patient) throw new Error("reconnect");
   const get = async (x: { token: string; patient: string; base: string }) => vc.kind === "claims"
-    ? [await pullMedicareMeds(x.base, x.patient, x.token), [] as any[]]
-    : await Promise.all([pullMeds(x.base, x.patient, x.token, vendor), pullNotes(x.base, x.patient, x.token, vendor)]);
+    ? [await pullMedicareMeds(x.base, x.patient, x.token), [] as any[], { labs: [], conditions: [], allergies: [] }]
+    : await Promise.all([pullMeds(x.base, x.patient, x.token, vendor), pullNotes(x.base, x.patient, x.token, vendor), pullClinical(x.base, x.patient, x.token, vendor)]);
   let res;
   try { res = await get(a); }
   catch (e) {
@@ -330,7 +409,12 @@ async function syncOne(db: any, uid: string, row: Row) {
   // Note ids from the original (Novant) connection stay as they were so already-imported notes are not duplicated
   const prefix = row.fhir_base === epicCfg().base ? "" : row.fhir_base + "|";
   const notes = (res[1] as any[]).map((n: any) => ({ ...n, id: prefix + n.id, source: row.org_name || "Health record" }));
-  return { meds: res[0] as any[], notes };
+  const src = row.org_name || "Health record";
+  const cl = res[2] as any;
+  return { meds: res[0] as any[], notes,
+    labs: (cl.labs || []).map((l: any) => ({ ...l, source: src })),
+    conditions: (cl.conditions || []).map((c: any) => ({ ...c, source: src })),
+    allergies: (cl.allergies || []).map((a: any) => ({ ...a, source: src })) };
 }
 
 Deno.serve(async (req) => {
@@ -385,12 +469,12 @@ Deno.serve(async (req) => {
       const { data } = await db.rpc("mychart_get_tokens", { p_user: user.id, p_base: body?.base ? normBase(body.base) : null });
       const rows: Row[] = Array.isArray(data) ? data : [];
       if (!rows.length) return json({ error: "reconnect" });
-      const results: any[] = [], meds: any[] = [], notes: any[] = [];
+      const results: any[] = [], meds: any[] = [], notes: any[] = [], labs: any[] = [], conditions: any[] = [], allergies: any[] = [];
       for (const row of rows) {
         try {
           const r = await syncOne(db, user.id, row);
-          results.push({ base: row.fhir_base, name: row.org_name, ok: true, notes: r.notes.length });
-          meds.push(...r.meds); notes.push(...r.notes);
+          results.push({ base: row.fhir_base, name: row.org_name, ok: true, notes: r.notes.length, labs: r.labs.length });
+          meds.push(...r.meds); notes.push(...r.notes); labs.push(...r.labs); conditions.push(...r.conditions); allergies.push(...r.allergies);
         } catch (e) {
           const m = (e as Error).message;
           if (m === "reconnect") await db.from("mychart_tokens").delete().eq("user_id", user.id).eq("fhir_base", row.fhir_base);
@@ -404,7 +488,10 @@ Deno.serve(async (req) => {
         return json({ error: errs.every((e) => e === "reconnect") ? "reconnect" : errs.includes("busy") ? "busy" : "failed", results });
       }
       const seen = new Set<string>(); const medsU = meds.filter((m) => { const k = m.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
-      return json({ meds: medsU, notes, results });
+      const uniq = (xs: any[], key: (x: any) => string) => { const s = new Set<string>(); return xs.filter((x) => { const k = key(x); if (s.has(k)) return false; s.add(k); return true; }); };
+      return json({ meds: medsU, notes, results,
+        labs: uniq(labs, (l) => (l.name + "|" + l.date + "|" + l.value).toLowerCase()).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300),
+        conditions: uniq(conditions, (c) => c.name.toLowerCase()), allergies: uniq(allergies, (a) => a.name.toLowerCase()) });
     }
     return json({ error: "Unknown action" }, 400);
   } catch (e) {

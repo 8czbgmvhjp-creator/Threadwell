@@ -28,3 +28,10 @@ The copies in `backend/functions/` are reference copies (deliberately not in a `
 
 ## Public clients (no secret)
 Oracle Health patient apps get a Client ID only. The backend uses the public-client flow (client_id + PKCE) for Oracle by default. Any company can be forced with `P_AUTH` = `public` | `secret` | `key`.
+
+## Labs, health conditions and allergies
+Sync also reads lab results (Observation, laboratory), the problem list (Condition) and allergies (AllergyIntolerance).
+A hospital that has not granted these just returns nothing; the rest of the sync still works.
+The extra scopes are only requested once that company's app registration includes those APIs, by setting
+`P_CLINICAL` = `1` (for example `EPIC_CLINICAL`, `ORACLE_CLINICAL`, `ECW_CLINICAL`, `ATHENA_CLINICAL`).
+Patients who connected before need to reconnect once to grant the new access.

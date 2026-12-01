@@ -13,6 +13,10 @@ const normBase = (s: unknown) => String(s || "").trim().replace(/\/+$/, "");
 const env = (k: string) => (Deno.env.get(k) || "").trim();
 const pemOf = (k: string) => (Deno.env.get(k) || "").replace(/\\n/g, "\n");
 const REDIRECT = () => env("MYCHART_REDIRECT_URI") || "https://xebaboioiydakvjbqvhq.supabase.co/functions/v1/mychart-callback";
+// Labs, problem list and allergies: only requested once that company's app registration includes them
+// (set P_CLINICAL=1, e.g. EPIC_CLINICAL=1), because some companies reject a sign-in that asks for unapproved scopes.
+const CLINICAL_SCOPES = "patient/Observation.read patient/Condition.read patient/AllergyIntolerance.read";
+const withClinical = (scopes: string, P: string) => env(P + "_CLINICAL") === "1" && !scopes.includes("Observation.read") ? scopes + " " + CLINICAL_SCOPES : scopes;
 const STD_SCOPES = "openid fhirUser launch/patient offline_access patient/Patient.read patient/MedicationRequest.read patient/DocumentReference.read patient/Binary.read patient/Encounter.read";
 
 type VendorId = "epic" | "athena" | "oracle" | "nextgen" | "veradigm" | "ecw" | "meditech" | "medicare" | "va";
@@ -33,7 +37,7 @@ function epicCfg(): Cfg {
     pem: pemOf(sb ? "EPIC_PRIVATE_KEY_SANDBOX" : "EPIC_PRIVATE_KEY"), kid: env(sb ? "EPIC_KEY_ID_SANDBOX" : "EPIC_KEY_ID"),
     base: normBase(sb ? (env("EPIC_FHIR_BASE_SANDBOX") || "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4") : env("EPIC_FHIR_BASE")),
     redirect: REDIRECT(),
-    scopes: env("EPIC_SCOPES") || "openid fhirUser patient/Patient.read patient/MedicationRequest.read patient/DocumentReference.read patient/Binary.read patient/Encounter.read",
+    scopes: withClinical(env("EPIC_SCOPES") || "openid fhirUser patient/Patient.read patient/MedicationRequest.read patient/DocumentReference.read patient/Binary.read patient/Encounter.read", "EPIC"),
     kind: "fhir", auth: "key",
   };
 }
@@ -68,7 +72,7 @@ function cfg(vendor?: string): Cfg {
     clientId: env(P + "_CLIENT_ID"), secret: env(P + "_CLIENT_SECRET"), secretMode: env(P + "_SECRET_MODE") === "post" ? "post" : "basic",
     pem: pemOf(P + "_PRIVATE_KEY") || e.pem, kid: env(P + "_KEY_ID") || (pemOf(P + "_PRIVATE_KEY") ? "" : e.kid),
     base: normBase(env(P + "_FHIR_BASE") || (test ? (v.testBase || v.prodBase) : v.prodBase) || ""),
-    redirect: REDIRECT(), scopes: env(P + "_SCOPES") || v.scopes, kind: v.kind || "fhir",
+    redirect: REDIRECT(), scopes: v.kind === "claims" ? (env(P + "_SCOPES") || v.scopes) : withClinical(env(P + "_SCOPES") || v.scopes, P), kind: v.kind || "fhir",
     // P_AUTH can force "public" | "key" | "secret"; otherwise: secret if given, else the company default (key = reuse the Epic key)
     auth: (["public", "key", "secret"].includes(env(P + "_AUTH")) ? env(P + "_AUTH")
       : env(P + "_CLIENT_SECRET") ? "secret" : pemOf(P + "_PRIVATE_KEY") ? "key" : (v.noSecret || "key")) as Cfg["auth"],
@@ -221,6 +225,7 @@ async function tokenRequest(c: Cfg, tokenUrl: string, params: Record<string, str
   });
   return await fetch(tokenUrl, { method: "POST", headers, body });
 }
+
 
 Deno.serve(async (req) => {
   const u = new URL(req.url);

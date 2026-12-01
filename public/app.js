@@ -621,6 +621,7 @@ function sanitizeState(s){
     seen: !!v.seen, undone: !!v.undone,
     changes: (Array.isArray(v.changes) ? v.changes : []).slice(0, 20).map(c => ({ medId: String((c && c.medId) || '').slice(0, 40), medName: String((c && c.medName) || '').slice(0, 60), from: String((c && c.from) || '').slice(0, 60), to: String((c && c.to) || '').slice(0, 60), reason: String((c && c.reason) || '').slice(0, 200), applied: !!(c && c.applied), undone: !!(c && c.undone), suggest: !!(c && c.suggest) }))
   })).slice(-200);
+  s.records = sanitizeRecords(s.records);
   s.importedDocs = (Array.isArray(s.importedDocs) ? s.importedDocs : []).filter(h => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h)).slice(-500);
   s.dismissedChanges = (Array.isArray(s.dismissedChanges) ? s.dismissedChanges : []).filter(h => typeof h === 'string').map(h => h.slice(0, 120)).slice(-200);
   if(!Array.isArray(s.conditions)) s.conditions = [];
@@ -1156,7 +1157,7 @@ function renderTrends(){
   window.__sleepSets = { hours: lineChart(sleepData,'sleep',sleepMax,juniper), quality: lineChart(qualityData,'sleepQuality',10,gold) };
   drawSleepChart();
   document.getElementById('correlations').innerHTML = buildCorrelations(data);
-  renderTriggerInsights(data); renderCalendar(); renderRangePills(); renderMeasureSummary(data); renderExperiments(); renderTimeline(); renderEffortCard(data); renderJournalCard();
+  renderTriggerInsights(data); try{ renderRecordInsights(); }catch(e){} renderCalendar(); renderRangePills(); renderMeasureSummary(data); renderExperiments(); renderTimeline(); renderEffortCard(data); renderJournalCard();
 }
 function updateSleepDayLabel(){
   const el = document.getElementById('sleepDayLbl'); if(!el) return;
@@ -1246,7 +1247,29 @@ function renderReport(){
     <div class="report-block"><h3>Tracking</h3><p>${state.conditions.map(c=>escapeHtml(c.name)).join(', ') || 'No conditions set up yet'} · ${pts.length} of the last ${data.length} days logged${notesCount?`, with notes on ${notesCount} of them`:''}.</p></div>
     <div class="report-block"><h3>Summary</h3><p>Average pain ${avg(painVals)}/10. Pain reached 7+ on ${highPainDays} day${highPainDays===1?'':'s'}.${sleepSentence}${state.meds.length?` Medication doses were logged as taken ${medAdherencePct}% of scheduled times.`:''}</p></div>
     <div class="report-block"><h3>Most frequent symptoms</h3><p>${topSymptoms.length ? topSymptoms.map(([s,c])=>`${escapeHtml(s)} (${c} days)`).join(', ') : 'None logged this period.'}</p></div>
-    ${medBlock}${trigBlock}${sevBlock}${scoreBlock}<div class="report-block"><h3>Worth discussing</h3><p>${worth.length ? worth.join(' ') : "Nothing stands out sharply this period — that itself is worth telling your provider."}</p></div>`;
+    ${medBlock}${recordReportBlock(data)}${trigBlock}${sevBlock}${scoreBlock}<div class="report-block"><h3>Worth discussing</h3><p>${worth.length ? worth.join(' ') : "Nothing stands out sharply this period — that itself is worth telling your provider."}</p></div>`;
+}
+
+// What the health record says, next to the patient's own tracking: allergies, conditions, labs, med changes and notes in this period.
+function recordReportBlock(data){
+  const r = state.records || {}, from = data.length ? data[0].ds : todayStr(), to = data.length ? data[data.length - 1].ds : todayStr();
+  const parts = [];
+  if((r.allergies || []).length) parts.push('<p><b>Allergies on file:</b> ' + r.allergies.map(a => escapeHtml(a.name) + (a.reaction ? ' (' + escapeHtml(a.reaction) + ')' : '')).join(', ') + '.</p>');
+  const active = (r.conditions || []).filter(c => c.status === 'active');
+  if(active.length) parts.push('<p><b>Conditions on file:</b> ' + active.map(c => escapeHtml(c.name)).join(', ') + '.</p>');
+  // labs: every test with a result in the last 6 months, latest value, previous value, flag
+  const sixMo = new Date(Date.now() - 183 * 86400000).toISOString().slice(0, 10);
+  const recent = labGroups().filter(xs => xs[xs.length - 1].date >= sixMo).slice(0, 10);
+  if(recent.length) parts.push('<p><b>Recent lab results:</b></p><ul class="report-labs">' + recent.map(xs => { const l = xs[xs.length - 1], p = xs.length > 1 ? xs[xs.length - 2] : null;
+    return '<li>' + escapeHtml(l.name) + ': <b>' + escapeHtml(l.value) + (l.unit ? ' ' + escapeHtml(l.unit) : '') + '</b>' + (l.flag ? ' (' + l.flag + ')' : '') + ' on ' + fmtRecDate(l.date)
+      + (p ? ', previously ' + escapeHtml(p.value) + (p.unit ? ' ' + escapeHtml(p.unit) : '') + ' on ' + fmtRecDate(p.date) : '') + (l.range ? ' · normal ' + escapeHtml(l.range) : '') + '</li>'; }).join('') + '</ul>');
+  ensureExtras();
+  const inRange = n => n.date && n.date >= from && n.date <= to && !n.undone;
+  const medCh = []; state.visitNotes.filter(inRange).forEach(n => (n.changes || []).filter(c => c.applied && !c.undone).forEach(c => medCh.push(fmtRecDate(n.date) + ': ' + escapeHtml(c.medName) + (c.from ? ' ' + escapeHtml(c.from) + ' →' : '') + ' ' + escapeHtml(c.to))));
+  if(medCh.length) parts.push('<p><b>Medication changes this period:</b> ' + medCh.slice(0, 8).join('; ') + '.</p>');
+  const notes = state.visitNotes.filter(n => inRange(n) && /^(mc_|rec_|dn_)/.test(n.id) && n.note && !/^Medication list from/.test(n.note));
+  if(notes.length) parts.push('<p><b>Visit notes this period:</b> ' + notes.slice(0, 6).map(n => fmtRecDate(n.date) + ' — ' + escapeHtml(n.note.split('\n')[0].slice(0, 70)) + ' (' + escapeHtml(n.doctor) + ')').join('; ') + '.</p>');
+  return parts.length ? '<div class="report-block"><h3>From my health record</h3>' + parts.join('') + '<p class="report-src">Copied from my patient portal; please confirm anything that looks out of date.</p></div>' : '';
 }
 
 /* ---------- feedback (shared list, read via the list_feedback function) ---------- */
@@ -1295,6 +1318,7 @@ function switchView(name){
   });
   window.scrollTo(0,0);
   if(['home','insights','meds','appointments'].indexOf(name)>=0){ renderHome(); renderDoctorUi(); pullDoctorNotes(name === 'appointments'); }
+  if(name==='appointments'){ try{ renderRecordsCard(); }catch(e){} }
   if(name==='insights'){ try{ renderTrends(); }catch(e){} }
   if(name==='trends'){ renderSleepCard(); updateSleepDayLabel(); renderTrends(); }
   if(name==='fitness'){ setFxTab(fxTab); renderFitness(); }
@@ -1504,7 +1528,7 @@ function renderCalendar(){
   for(let i=0;i<first;i++) h += '<span></span>';
   for(let d=1; d<=days; d++){
     const ds = toDs(new Date(y,m,d)); const inWin = ds >= winStart && ds <= todayStr(); const l = inWin ? gateLog(state.logs[ds]) : undefined;
-    const pct = l ? 15 + Math.round(l.pain*8.5) : 0;
+    const pct = l ? 12 + Math.round(l.pain*4.5) : 0;  // capped so the day number stays readable (WCAG contrast)
     h += '<div class="cal-d' + (inWin ? '' : ' out') + '" style="' + (l ? 'background:color-mix(in srgb,var(--berry) ' + pct + '%,transparent)' : '') + '" onclick="jumpToDay(\'' + ds + '\')">' + d + (l ? '<small>' + l.pain + '</small>' : '') + (evDays[ds] ? '<small>●</small>' : '') + '</div>';
   }
   el.innerHTML = h + '</div><div class="sub" style="margin-top:10px;">Showing only the last ' + trendRange + ' days (faded days are outside that range). Darker means higher pain; the small number is that day\'s pain score.</div>';
@@ -1541,8 +1565,142 @@ function applyDisplaySize(){
 }
 function cycleDisplaySize(){ storageSet('threadwell-zoom', String((readZoomIdx()+1) % ZOOMS.length)); applyDisplaySize(); }
 
+/* ---------- opt-in pilot study (off until the developer opens it in Developer tools) ---------- */
+const PILOT_QS = [
+  ['q1', 'I feel prepared for my medical appointments.'],
+  ['q2', 'I can clearly describe how my symptoms have changed over time.'],
+  ['q3', 'I understand what seems to make my symptoms better or worse.'],
+  ['q4', 'I take my medications the way they were prescribed.'],
+  ['q5', 'Keeping track of my health feels like a burden.']
+];
+const PILOT_SCALE = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
+let pilotState = null;
+async function refreshStudy(){
+  pilotState = null;
+  if(OFF.demo || typeof supabaseClient === 'undefined' || !currentUserId) { renderStudyEntry(); return; }
+  try{ const { data, error } = await supabaseClient.rpc('pilot_status'); if(!error && data && typeof data === 'object') pilotState = data; }catch(e){}
+  renderStudyEntry();
+}
+function pilotWeek4Open(s){ return !!(s && s.enrolled && s.baseline_done && !s.week4_done && s.consented_at && Date.now() - Date.parse(s.consented_at) >= 21 * 86400000); }
+function renderStudyEntry(){
+  const s = pilotState, link = document.getElementById('setStudyLink'), card = document.getElementById('studyHomeCard');
+  const show = !!(s && (s.enabled || s.enrolled));
+  if(link) link.style.display = show ? 'flex' : 'none';
+  if(!card) return;
+  let msg = '';
+  if(s && s.enabled && !s.enrolled && storageGet('bt-study-dismissed') !== '1') msg = '<b>Help improve Beyond Today.</b> Join a 4-week study: two 3-minute surveys, nothing else changes.';
+  else if(s && s.enrolled && !s.baseline_done) msg = '<b>Study:</b> your first 3-minute survey is ready.';
+  else if(pilotWeek4Open(s)) msg = '<b>Study:</b> your 4-week follow-up survey is ready.';
+  card.innerHTML = msg ? '<div class="study-card" role="status"><span>' + msg + '</span><span class="study-acts"><button class="primary" onclick="openStudy()">Open</button>' + (s.enrolled ? '' : '<button class="ghost" onclick="dismissStudy()">Not now</button>') + '</span></div>' : '';
+}
+function dismissStudy(){ storageSet('bt-study-dismissed', '1'); renderStudyEntry(); }
+async function openStudy(){ await openSettings(); showSetPane('study'); }
+function pilotQuestionHtml(k, text){
+  return '<fieldset class="pq"><legend>' + escapeHtml(text) + '</legend><div class="pq-opts">' + PILOT_SCALE.map((lab, i) =>
+    '<label><input type="radio" name="pq-' + k + '" value="' + (i + 1) + '"><span>' + lab + '</span></label>').join('') + '</div></fieldset>';
+}
+function renderStudy(){
+  const box = document.getElementById('studyBox'); if(!box) return;
+  const s = pilotState;
+  if(!s || (!s.enabled && !s.enrolled)){ box.innerHTML = '<p class="sub">There is no study open right now.</p>'; return; }
+  const who = s.researcher ? escapeHtml(s.researcher) : 'the Beyond Today developer';
+  const contact = s.contact ? ' Questions: ' + escapeHtml(s.contact) + '.' : '';
+  if(!s.enrolled){
+    box.innerHTML = '<p>This 4-week study, run by ' + who + ', asks whether Beyond Today helps people prepare for doctor visits and understand their symptoms.' + contact + '</p>'
+      + '<ul class="study-list"><li><b>What you do:</b> answer 5 short questions now and about 9 questions in 4 weeks (about 3 minutes each). Use the app as you normally would.</li>'
+      + '<li><b>What is collected:</b> your survey answers, how many days you log during the study, and whether you connected a health record. Only counts, never your logs, notes, names or records.</li>'
+      + '<li><b>How results are shared:</b> only as group averages. No one is identified.</li>'
+      + '<li><b>Your choice:</b> joining is voluntary and does not change how the app works for you. You can leave any time here, and your study answers are deleted.</li>'
+      + '<li><b>Not medical care:</b> this study does not give medical advice or treatment.</li></ul>'
+      + '<label class="study-check"><input type="checkbox" id="pilotAdult"> I am 18 or older, or my parent or guardian has read this and agrees.</label>'
+      + '<label class="study-check"><input type="checkbox" id="pilotAgree"> I have read this and agree to take part.</label>'
+      + '<button class="primary" onclick="joinStudy()">Join the study</button>';
+    return;
+  }
+  if(!s.baseline_done){
+    box.innerHTML = '<p class="sub">How much do you agree with each statement right now?</p>' + PILOT_QS.map(q => pilotQuestionHtml(q[0], q[1])).join('')
+      + '<button class="primary" onclick="submitStudy(\'baseline\')">Submit survey</button>' + studyLeaveHtml();
+    return;
+  }
+  if(pilotWeek4Open(s)){
+    box.innerHTML = '<p class="sub">Thinking about the last 4 weeks, how much do you agree with each statement now?</p>' + PILOT_QS.map(q => pilotQuestionHtml(q[0], q[1])).join('')
+      + '<fieldset class="pq"><legend>Did Beyond Today help you at a doctor visit in the last 4 weeks?</legend><div class="pq-opts">'
+      + [['yes', 'Yes'], ['no', 'No'], ['novisit', 'I had no visit']].map(o => '<label><input type="radio" name="pq-helped" value="' + o[0] + '"><span>' + o[1] + '</span></label>').join('') + '</div></fieldset>'
+      + '<fieldset class="pq"><legend>How likely are you to recommend Beyond Today to someone with a similar condition? (0 = not at all, 10 = extremely)</legend><div class="pq-opts pq-nps">'
+      + Array.from({ length: 11 }, (_, i) => '<label><input type="radio" name="pq-nps" value="' + i + '"><span>' + i + '</span></label>').join('') + '</div></fieldset>'
+      + '<label class="study-check" for="pqComment">What would make it more useful? (optional — please leave out names and personal details)</label><textarea id="pqComment" maxlength="500" rows="3"></textarea>'
+      + '<button class="primary" onclick="submitStudy(\'week4\')">Submit follow-up</button>' + studyLeaveHtml();
+    return;
+  }
+  const due = s.consented_at ? new Date(Date.parse(s.consented_at) + 28 * 86400000).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : '';
+  box.innerHTML = s.week4_done ? '<p><b>Thank you — you have finished the study.</b> Your answers are counted only in group averages.</p>' + studyLeaveHtml()
+    : '<p><b>Thanks for joining.</b> Your follow-up survey will be ready around ' + escapeHtml(due) + '. Keep using the app as usual.</p>' + studyLeaveHtml();
+}
+function studyLeaveHtml(){ return '<button class="ghost" style="margin-top:14px;" onclick="leaveStudy()">Leave the study and delete my answers</button>'; }
+async function joinStudy(){
+  if(!document.getElementById('pilotAdult').checked || !document.getElementById('pilotAgree').checked){ showToast('Tick both boxes to join'); return; }
+  try{ const { error } = await supabaseClient.rpc('pilot_join', { p_adult_or_guardian: true }); if(error) throw error; }
+  catch(e){ alert('Could not join right now: ' + (e.message || e)); return; }
+  await refreshStudy(); renderStudy();
+}
+function collectStudyAnswers(kind){
+  const a = {}; let missing = false;
+  const pick = n => { const el = document.querySelector('input[name="pq-' + n + '"]:checked'); return el ? el.value : null; };
+  PILOT_QS.forEach(q => { const v = pick(q[0]); if(v === null) missing = true; else a[q[0]] = parseInt(v, 10); });
+  if(kind === 'week4'){
+    const h = pick('helped'), n = pick('nps'); if(h === null || n === null) missing = true;
+    a.helped = h; a.nps = n === null ? null : parseInt(n, 10);
+    a.comment = String((document.getElementById('pqComment') || {}).value || '').trim().slice(0, 500);
+  }
+  return missing ? null : a;
+}
+async function submitStudy(kind){
+  const a = collectStudyAnswers(kind); if(!a){ showToast('Please answer every question'); return; }
+  try{ const { error } = await supabaseClient.rpc('pilot_submit', { p_kind: kind, p_answers: a }); if(error) throw error; }
+  catch(e){ alert('Could not save your answers: ' + (e.message || e)); return; }
+  showToast('Thank you — answers saved ✓'); await refreshStudy(); renderStudy();
+}
+async function leaveStudy(){
+  if(!(await confirmDialog('Leave the study? Your study answers will be deleted. This cannot be undone. Your health log is not affected.', true))) return;
+  try{ const { error } = await supabaseClient.rpc('pilot_withdraw'); if(error) throw error; }
+  catch(e){ alert('Could not leave right now: ' + (e.message || e)); return; }
+  storageSet('bt-study-dismissed', '1'); showToast('You have left the study'); await refreshStudy(); renderStudy();
+}
+// Developer tools: open/close the study and see anonymous group results.
+async function openPilotAdmin(){
+  const box = document.getElementById('pilotAdminBox'); if(!box) return;
+  if(box.innerHTML){ box.innerHTML = ''; return; }
+  box.innerHTML = '<p class="sub">Loading…</p>';
+  try{
+    const { data: r, error } = await supabaseClient.rpc('admin_pilot_results'); if(error) throw error;
+    const c = r.config || {}, q = r.questions || {};
+    const row = (k, label) => { const x = q[k] || {}; const d = (x.paired_after != null && x.paired_before != null) ? (x.paired_after - x.paired_before) : null;
+      return '<tr><td>' + escapeHtml(label) + '</td><td>' + (x.baseline_mean ?? '–') + '</td><td>' + (x.paired_before ?? '–') + '</td><td>' + (x.paired_after ?? '–') + '</td><td>' + (d === null ? '–' : (d > 0 ? '+' : '') + d.toFixed(2)) + '</td></tr>'; };
+    const h = r.helped || {};
+    box.innerHTML = '<div class="pilot-admin">'
+      + '<p><b>Study is ' + (c.enabled ? 'open' : 'closed') + '.</b> Only open it after your IRB/SRC approval.</p>'
+      + '<div class="mi-field"><label for="pilotResearcher">Researcher name shown to participants</label><input id="pilotResearcher" maxlength="80" value="' + escapeHtml(c.researcher || '') + '"></div>'
+      + '<div class="mi-field"><label for="pilotContact">Contact for questions</label><input id="pilotContact" maxlength="120" value="' + escapeHtml(c.contact || '') + '"></div>'
+      + '<button class="' + (c.enabled ? 'ghost' : 'primary') + '" onclick="setPilot(' + (!c.enabled) + ')">' + (c.enabled ? 'Close the study' : 'Open the study') + '</button>'
+      + '<p style="margin-top:14px;">Enrolled ' + (r.enrolled || 0) + ' · first survey ' + (r.baseline_n || 0) + ' · follow-up ' + (r.week4_n || 0) + ' · connected a health record ' + (r.connected_records || 0) + ' · average days logged during study ' + (r.avg_days_logged ?? 0) + '</p>'
+      + '<table class="pilot-t"><thead><tr><th>Statement (1–5)</th><th>All first surveys</th><th>Before (paired)</th><th>After (paired)</th><th>Change</th></tr></thead><tbody>'
+      + PILOT_QS.map(x => row(x[0], x[1])).join('') + '</tbody></table>'
+      + '<p class="sub">Paired = people who answered both surveys. For the last statement, lower is better. With fewer than about 10 paired people, treat changes as early signals.</p>'
+      + '<p>Helped at a visit: yes ' + (h.yes || 0) + ' · no ' + (h.no || 0) + ' · no visit ' + (h.novisit || 0) + ' · average recommend score ' + (r.nps_mean ?? '–') + '/10</p>'
+      + ((r.comments || []).length ? '<details><summary>Comments (' + r.comments.length + ', shuffled)</summary><ul>' + r.comments.map(t => '<li>' + escapeHtml(t) + '</li>').join('') + '</ul></details>' : '')
+      + '</div>';
+  }catch(e){ box.innerHTML = '<p class="sub">Could not load study results: ' + escapeHtml(e.message || String(e)) + '</p>'; }
+}
+async function setPilot(on){
+  try{
+    const { error } = await supabaseClient.rpc('admin_set_pilot', { p_enabled: on, p_researcher: (document.getElementById('pilotResearcher').value || '').trim(), p_contact: (document.getElementById('pilotContact').value || '').trim() });
+    if(error) throw error;
+  }catch(e){ alert('Could not change the study: ' + (e.message || e)); return; }
+  showToast(on ? 'Study opened' : 'Study closed'); const b = document.getElementById('pilotAdminBox'); b.innerHTML = ''; openPilotAdmin(); refreshStudy();
+}
+
 /* ---------- settings sections + password-protected personal info ---------- */
-const SET_PANES = ['hub','reminders','general','security','data','manage','help','dev','info','medid'];
+const SET_PANES = ['hub','reminders','general','security','data','manage','help','dev','info','medid','study'];
 async function openSettings(){
   await refreshDevToolsVisibility();
   showSetPane('hub');
@@ -1554,6 +1712,7 @@ function showSetPane(name){
   if(name === 'general'){ renderFontPicker(); renderAccentPicker(); renderPrefLabels(); renderCardToggles(); }
   if(name === 'security'){ renderPrefLabels(); const a = document.getElementById('activityBox'); if(a) a.style.display = 'none'; }
   if(name === 'manage') renderManage();
+  if(name === 'study') renderStudy();
   if(name === 'reminders'){ renderMedGroups(); renderRemind(); }
   if(name === 'data') renderShareList();
   if(name === 'general') renderOptToggles();
@@ -1851,6 +2010,53 @@ function expAvg(from, to){
   const out = []; for(let d = new Date(from + 'T00:00:00'); toDs(d) <= to; d.setDate(d.getDate()+1)){ const l = gateLog(state.logs[toDs(d)]); if(l) out.push(l.pain); }
   return out.length >= 3 ? out.reduce((a,b)=>a+b,0)/out.length : null;
 }
+// Pain before vs after each medication change that came from a visit note or health record.
+function painWindow(from, to){
+  const v = []; for(let d = new Date(from + 'T00:00:00'); toDs(d) <= to; d.setDate(d.getDate() + 1)){ const l = gateLog(state.logs[toDs(d)]); if(l) v.push(l.pain); }
+  return { n: v.length, avg: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null };
+}
+function medChangeEffects(){
+  ensureExtras(); const today = todayStr(), out = [], seen = new Set();
+  state.visitNotes.filter(n => n.date && !n.undone).forEach(n => (n.changes || []).filter(c => c.applied && !c.undone).forEach(c => {
+    const key = n.date + '|' + c.medName; if(seen.has(key)) return; seen.add(key);
+    const d0 = new Date(n.date + 'T00:00:00'), b0 = new Date(d0), b1 = new Date(d0), a1 = new Date(d0);
+    b0.setDate(b0.getDate() - 21); b1.setDate(b1.getDate() - 1); a1.setDate(a1.getDate() + 20);
+    const before = painWindow(toDs(b0), toDs(b1)), after = painWindow(n.date, toDs(a1) < today ? toDs(a1) : today);
+    out.push({ date: n.date, med: c.medName, from: c.from, to: c.to, before, after });
+  }));
+  return out.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+}
+function labTrends(){
+  const yr = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+  return labGroups().map(xs => xs.filter(x => x.num !== null && x.date >= yr)).filter(xs => xs.length >= 2).map(xs => {
+    const a = xs[0], b = xs[xs.length - 1], diff = b.num - a.num, pct = a.num ? Math.abs(diff / a.num) : 0;
+    const into = !!a.flag && !b.flag, outOf = !a.flag && !!b.flag;
+    return { name: b.name, a, b, diff, pct, into, outOf, nums: xs.map(x => x.num) };
+  }).filter(t => t.pct >= 0.05 || t.into || t.outOf).sort((x, y) => ((y.into || y.outOf) - (x.into || x.outOf)) || y.pct - x.pct).slice(0, 5);
+}
+function renderRecordInsights(){
+  const card = document.getElementById('recordInsightsCard'), el = document.getElementById('recordInsights'); if(!card || !el) return;
+  const fx = medChangeEffects(), lt = labTrends();
+  if(!fx.length && !lt.length){ card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  let h = '';
+  fx.forEach(f => {
+    const head = '<b>' + escapeHtml(f.med) + (f.from ? ' ' + escapeHtml(f.from) + ' → ' : ' → ') + escapeHtml(f.to) + '</b> <small>(' + fmtRecDate(f.date) + ')</small>';
+    if(f.before.n < 5 || f.after.n < 5){ h += '<div class="flag">' + head + ' — not enough logged days yet to compare (' + f.before.n + ' before, ' + f.after.n + ' after; needs 5 each).</div>'; return; }
+    const d = f.after.avg - f.before.avg, m = Math.min(f.before.n, f.after.n);
+    const lv = (m >= 14 && Math.abs(d) >= 1.5) ? ['strong', 'Stronger pattern'] : m >= 8 ? ['mid', 'Building'] : ['low', 'Early signal'];
+    const word = Math.abs(d) < 0.5 ? 'stayed about the same' : d < 0 ? 'went down' : 'went up';
+    h += '<div class="flag">' + head + ' — average pain ' + word + ': ' + f.before.avg.toFixed(1) + '/10 in the 3 weeks before, ' + f.after.avg.toFixed(1) + '/10 after. <span class="conf conf-' + lv[0] + '">' + lv[1] + ' · ' + m + ' days</span>'
+      + (lv[0] === 'low' ? ' Too few days to rely on yet.' : '') + ' Other changes at the same time could explain this too.</div>';
+  });
+  lt.forEach(t => {
+    const u = t.b.unit ? ' ' + escapeHtml(t.b.unit) : '';
+    const moved = t.into ? ' — now back in the normal range' : t.outOf ? ' — now outside the normal range' : '';
+    h += '<div class="flag rec-trend"><span><b>' + escapeHtml(t.name) + '</b> went from ' + t.a.num + u + ' (' + fmtRecDate(t.a.date) + ') to ' + t.b.num + u + ' (' + fmtRecDate(t.b.date) + ')' + moved + '.</span>' + sparkline(t.nums) + '</div>';
+  });
+  el.innerHTML = h + '<div class="sub" style="margin-top:8px;">Ask your care team what these numbers mean for you.</div>';
+}
+
 function renderExperiments(){ ensureExtras();
   const el = document.getElementById('experimentBox'); if(!el) return;
   el.innerHTML = state.experiments.map(x => {
@@ -3620,11 +3826,71 @@ async function applyMyChartData(d){
     added++;
   }
   state.importedDocs = state.importedDocs.slice(-500);
+  if(mergeRecords(d)){ try{ renderRecordsCard(); }catch(e){} scheduleAutosave(); }
   const changes = applyMedList(Array.isArray(d.meds) ? d.meds : []);
   if(changes.length){ state.visitNotes.push({ id: 'mc_med_' + Date.now().toString(36), date: todayStr(), doctor: 'MyChart', note: 'Medication list from your health record', seen: false, undone: false, changes: changes.slice(0, 20) }); added++; }
   if(added){ scheduleAutosave(); renderDoctorUi(); try{ renderMedGroups(); renderHome(); }catch(e){} }
   return added;
 }
+/* ---------- labs, diagnoses, allergies from connected health records ---------- */
+const recStr = (v, n) => String(v == null ? '' : v).slice(0, n);
+const recDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '';
+function cleanLab(l){ if(!l || !l.name || !recDate(l.date)) return null;
+  const num = typeof l.num === 'number' && isFinite(l.num) ? l.num : null;
+  return { name: recStr(l.name, 80), date: recDate(l.date), value: recStr(l.value, 60), num, unit: recStr(l.unit, 20), range: recStr(l.range, 40),
+    flag: ['high','low','abnormal'].includes(l.flag) ? l.flag : '', source: recStr(l.source, 60) }; }
+function cleanCond(c){ return c && c.name ? { name: recStr(c.name, 80), status: ['active','resolved','inactive','remission'].includes(c.status) ? c.status : 'active', since: recDate(c.since), source: recStr(c.source, 60) } : null; }
+function cleanAllergy(a){ return a && a.name ? { name: recStr(a.name, 80), reaction: recStr(a.reaction, 60), severity: recStr(a.severity, 12), source: recStr(a.source, 60) } : null; }
+function sanitizeRecords(r){
+  if(!r || typeof r !== 'object' || Array.isArray(r)) return null;
+  const arr = (xs, clean, max) => (Array.isArray(xs) ? xs : []).map(clean).filter(Boolean).slice(0, max);
+  return { labs: arr(r.labs, cleanLab, 400), conditions: arr(r.conditions, cleanCond, 80), allergies: arr(r.allergies, cleanAllergy, 50), updated: Number(r.updated) || 0 };
+}
+// Replace what each hospital that synced successfully sent; keep what other hospitals sent last time.
+function mergeRecords(d){
+  if(!Array.isArray(d.labs) && !Array.isArray(d.conditions) && !Array.isArray(d.allergies)) return false;
+  const okNames = new Set((Array.isArray(d.results) ? d.results : []).filter(r => r && r.ok).map(r => r.name || 'Health record'));
+  const prev = state.records || {}; const keep = xs => (Array.isArray(xs) ? xs : []).filter(x => !okNames.has(x.source));
+  const merge = (old, nu, clean, max) => keep(old).concat((Array.isArray(nu) ? nu : []).map(clean).filter(Boolean)).slice(0, max);
+  state.records = { labs: merge(prev.labs, d.labs, cleanLab, 400), conditions: merge(prev.conditions, d.conditions, cleanCond, 80),
+    allergies: merge(prev.allergies, d.allergies, cleanAllergy, 50), updated: Date.now() };
+  return true;
+}
+function labGroups(){
+  const g = new Map();
+  ((state.records || {}).labs || []).forEach(l => { const k = l.name.toLowerCase(); if(!g.has(k)) g.set(k, []); g.get(k).push(l); });
+  return [...g.values()].map(xs => xs.sort((a, b) => a.date.localeCompare(b.date))).sort((a, b) => b[b.length - 1].date.localeCompare(a[a.length - 1].date));
+}
+function fmtRecDate(s){ try{ return new Date(s + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }catch(e){ return s; } }
+function labRowHtml(xs){
+  const last = xs[xs.length - 1]; const nums = xs.map(x => x.num).filter(v => v !== null);
+  const flag = last.flag ? '<span class="rec-flag rec-' + last.flag + '">' + (last.flag === 'high' ? 'High' : last.flag === 'low' ? 'Low' : 'Abnormal') + '</span>' : '';
+  const prevNum = nums.length > 1 ? nums[nums.length - 2] : null;
+  const change = (last.num !== null && prevNum !== null) ? ' · was ' + prevNum + (last.unit ? ' ' + escapeHtml(last.unit) : '') : '';
+  return '<div class="mrow rec-lab"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><div><b>' + escapeHtml(last.name) + '</b> ' + flag
+    + '<div class="rec-val">' + escapeHtml(last.value) + (last.unit ? ' <small>' + escapeHtml(last.unit) + '</small>' : '') + '</div></div>' + (nums.length > 1 ? sparkline(nums) : '') + '</div>'
+    + '<small>' + fmtRecDate(last.date) + change + (last.range ? ' · normal ' + escapeHtml(last.range) : '') + (xs.length > 1 ? ' · ' + xs.length + ' results' : '') + '</small></div>';
+}
+function renderRecordsCard(){
+  const card = document.getElementById('recordsCard'), box = document.getElementById('recordsBox'); if(!card || !box) return;
+  const r = state.records || {}; const labs = labGroups(), conds = (r.conditions || []), alls = (r.allergies || []);
+  if(!labs.length && !conds.length && !alls.length){ card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const srcs = [...new Set([].concat(r.labs || [], conds, alls).map(x => x.source).filter(Boolean))];
+  document.getElementById('recordsSub').textContent = 'Copied from ' + (srcs.join(', ') || 'your health record') + (r.updated ? ', updated ' + new Date(r.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '') + '. Read-only — ask your care team about anything that looks wrong.';
+  let h = '';
+  if(alls.length) h += '<h3 class="rec-h">Allergies</h3><div class="rec-chips">' + alls.map(a => '<span class="rec-chip rec-allergy">' + escapeHtml(a.name) + (a.reaction ? ' <small>· ' + escapeHtml(a.reaction) + '</small>' : '') + '</span>').join('') + '</div>';
+  const active = conds.filter(c => c.status === 'active'), past = conds.filter(c => c.status !== 'active');
+  if(conds.length) h += '<h3 class="rec-h">Health conditions on file</h3><ul class="rec-list">' + active.map(c => '<li>' + escapeHtml(c.name) + (c.since ? ' <small>since ' + c.since.slice(0, 4) + '</small>' : '') + '</li>').join('')
+    + (past.length ? '<li class="rec-past"><small>Past: ' + past.map(c => escapeHtml(c.name)).join(', ') + '</small></li>' : '') + '</ul>';
+  if(labs.length){
+    const flagged = labs.filter(xs => xs[xs.length - 1].flag).length;
+    h += '<h3 class="rec-h">Lab results' + (flagged ? ' <small>· ' + flagged + ' outside normal range</small>' : '') + '</h3>' + labs.slice(0, 8).map(labRowHtml).join('');
+    if(labs.length > 8) h += '<details><summary class="rec-more">Show all ' + labs.length + ' lab tests</summary>' + labs.slice(8).map(labRowHtml).join('') + '</details>';
+  }
+  box.innerHTML = h;
+}
+
 async function disconnectMyChart(n){
   const conns = ((mcInfo() || {}).connections || []);
   const c = conns[n];
@@ -4307,7 +4573,7 @@ const _completeLoginOrig = completeLogin;
 completeLogin = async function(u){
   await _completeLoginOrig(u);
   if(OFF.ok && !OFF.demo){ try{ await OFF.put('meta', 'lastUid', currentUserId); }catch(e){} setTimeout(() => offerLegacyImport(false), 1500); }
-  updatePill(); renderSnapshots(); handleMyChartReturn(); setTimeout(() => pullHealthInbox(true), 2500);
+  updatePill(); renderSnapshots(); handleMyChartReturn(); refreshStudy(); setTimeout(() => pullHealthInbox(true), 2500);
 };
 async function rememberAfterAuth(username, password){
   if(!OFF.ok || !currentUserId) return;

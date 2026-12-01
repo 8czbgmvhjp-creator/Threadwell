@@ -1168,3 +1168,38 @@ button.primary:hover{filter:brightness(1.07)}
 .mc-hit span{display:flex;flex-direction:column;gap:2px;min-width:0;}
 .mc-hit-name{font-weight:600;font-size:14.5px;color:var(--ink);}
 .mc-hit-sub{font-size:12px;color:var(--ink-faint);}
+
+/* health-record labs, conditions, allergies */
+#recordsCard .rec-h{font-size:14px;font-weight:600;margin:14px 0 6px;color:var(--ink)}
+#recordsCard .rec-h small{font-weight:400;color:var(--ink-soft)}
+.rec-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rec-chip{padding:5px 10px;border-radius:999px;font-size:13px;border:1px solid var(--line);background:var(--paper)}
+.rec-allergy{border-color:var(--berry);color:var(--berry);font-weight:500}
+.rec-allergy small{color:var(--ink-soft);font-weight:400}
+.rec-list{margin:0;padding-left:18px;font-size:14px;line-height:1.6}
+.rec-list small{color:var(--ink-soft)}
+.rec-past{list-style:none;margin-left:-18px}
+.rec-val{font-size:18px;font-weight:600;margin-top:2px}
+.rec-val small{font-size:12px;font-weight:400;color:var(--ink-soft)}
+.rec-flag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;margin-left:4px;vertical-align:1px}
+.rec-high,.rec-abnormal{background:color-mix(in srgb,var(--berry) 16%,transparent);color:var(--berry)}
+.rec-low{background:color-mix(in srgb,var(--juniper) 16%,transparent);color:var(--juniper-deep)}
+.rec-more{cursor:pointer;font-size:14px;font-weight:500;margin-top:8px}
+.report-labs{margin:4px 0 8px;padding-left:18px;font-size:14px;line-height:1.55}
+.report-src{font-size:12px;color:var(--ink-soft)}
+.rec-trend{display:flex;justify-content:space-between;gap:10px;align-items:center}
+
+/* pilot study */
+.study-card{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper-raised);font-size:14px}
+.study-acts{display:flex;gap:8px}.study-acts button{margin:0;padding:8px 14px;white-space:nowrap;width:auto}
+.study-list{padding-left:18px;font-size:14px;line-height:1.55}
+.study-check{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:10px 0}
+.pq{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px}
+.pq legend{font-size:14px;font-weight:600;padding:0 4px;color:var(--ink)}
+.pq-opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pq-opts label{display:flex;align-items:center;gap:6px;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.pq-opts label:has(input:checked){border-color:var(--juniper);background:color-mix(in srgb,var(--juniper) 14%,transparent)}
+.pq-nps label{padding:6px 9px}
+#pqComment{width:100%;box-sizing:border-box}
+.pilot-t{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+.pilot-t th,.pilot-t td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
