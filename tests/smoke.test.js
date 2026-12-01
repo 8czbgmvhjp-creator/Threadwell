@@ -300,6 +300,74 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
   });
   ok('routine tab: builds a sample in demo, combined section when several conditions, safe data, questions added once', rt.shown && rt.boxes >= 1 && rt.n >= 1 && rt.combined && rt.rendered && rt.addedOnce && rt.safe && rt.none && rt.back, JSON.stringify(rt));
 
+  console.log('Health record labs, conditions, allergies');
+  const rec = await page.evaluate(async () => {
+    state.records = null;
+    switchView('appointments');
+    const hiddenEmpty = document.getElementById('recordsCard').classList.contains('hidden');
+    await applyMyChartData({ notes: [], meds: [], results: [{ name: 'Duke Health', ok: true }, { name: 'Novant Health', ok: true }],
+      labs: [{ name: 'Hemoglobin A1c', date: '2026-10-01', value: '7.4', num: 7.4, unit: '%', range: '–5.6', flag: 'high', source: 'Duke Health' },
+             { name: 'Hemoglobin A1c', date: '2026-04-01', value: '8.1', num: 8.1, unit: '%', flag: 'high', source: 'Duke Health' },
+             { name: '<img src=x onerror=alert(1)>', date: '2026-09-01', value: '<b>1</b>', num: 1, source: 'Novant Health' },
+             { name: 'No date', value: '1', source: 'Duke Health' }],
+      conditions: [{ name: 'Type 2 diabetes', status: 'active', since: '2020-03-02', source: 'Duke Health' }, { name: 'Sprained ankle', status: 'resolved', source: 'Duke Health' }],
+      allergies: [{ name: 'Penicillin', reaction: 'Hives', source: 'Novant Health' }] });
+    const card = document.getElementById('recordsCard'), html = card.innerHTML;
+    const shown = !card.classList.contains('hidden');
+    const grouped = state.records.labs.length === 3 && /2 results/.test(card.innerText) && /was 8\.1/.test(card.innerText);
+    const safe = !card.querySelector('img') && !card.querySelector('b b') && /&lt;img/.test(html);
+    const parts = /Penicillin/.test(card.innerText) && /Type 2 diabetes/.test(card.innerText) && /Past: Sprained ankle/.test(card.innerText) && /High/.test(card.innerText);
+    // A second sync where only Novant succeeded keeps Duke's results and replaces Novant's
+    await applyMyChartData({ notes: [], meds: [], results: [{ name: 'Novant Health', ok: true }, { name: 'Duke Health', ok: false }], labs: [], conditions: [], allergies: [] });
+    const merged = state.records.labs.length === 2 && state.records.allergies.length === 0 && state.records.conditions.length === 2;
+    const oldServer = mergeRecords({ meds: [], notes: [] }) === false;
+    return { hiddenEmpty, shown, grouped, safe, parts, merged, oldServer };
+  });
+  ok('health record card: hidden until data, groups labs with trend, escapes text, merges per hospital', Object.values(rec).every(Boolean), JSON.stringify(rec));
+
+  const rep = await page.evaluate(() => {
+    const ds = n => { const d = new Date(); d.setDate(d.getDate() - n); return toDs(d); };
+    mergeRecords({ results: [{ name: 'Duke Health', ok: true }], allergies: [{ name: 'Latex', source: 'Duke Health' }], conditions: [], labs: [
+      { name: 'LDL', date: ds(200), value: '160', num: 160, unit: 'mg/dL', flag: 'high', source: 'Duke Health' },
+      { name: 'LDL', date: ds(10), value: '95', num: 95, unit: 'mg/dL', source: 'Duke Health' }] });
+    for(let i = 1; i <= 40; i++){ const k = ds(i); if(!state.logs[k]) state.logs[k] = Object.assign(defaultLogShape(), { pain: i > 20 ? 7 : 3, energy: 5, mood: 5, sleep: 7, medsOn: [], symptomsByCondition: {}, touched: { pain: true } }); else state.logs[k].pain = i > 20 ? 7 : 3; }
+    ensureExtras(); state.visitNotes.push({ id: 'mc_test1', date: ds(20), doctor: 'Dr Test · Duke Health', note: 'Office visit\nStarted new dose', seen: true, undone: false, changes: [{ medId: '', medName: 'Topiramate', from: '25 mg', to: '50 mg', applied: true, undone: false }] });
+    trendRange = 30; switchView('report'); renderReport();
+    const body = document.getElementById('reportBody').innerText;
+    const inReport = /From my health record/i.test(body) && /Latex/.test(body) && /LDL: 95 mg\/dL/.test(body) && /previously 160/.test(body) && /Topiramate 25 mg → 50 mg/.test(body) && /Office visit/.test(body);
+    switchView('insights');
+    const ins = document.getElementById('recordInsightsCard');
+    const t = ins.innerText;
+    const insight = !ins.classList.contains('hidden') && /Topiramate/.test(t) && /went down/.test(t) && /LDL went from 160/.test(t) && /back in the normal range/.test(t);
+    const saved = sanitizeState(JSON.parse(JSON.stringify(state))).records.labs.length === state.records.labs.length && sanitizeRecords({ labs: [{ name: 'x' }], conditions: 'bad' }).labs.length === 0;
+    return { inReport, insight, saved, body: inReport ? '' : body.slice(body.indexOf('FROM MY'), body.indexOf('FROM MY') + 700), t: insight ? '' : t.slice(0, 400) };
+  });
+  ok('visit report shows health-record block; insights compare pain around med change and lab trends; records survive save/load', rep.inReport && rep.insight && rep.saved, JSON.stringify(rep));
+
+  console.log('Pilot study');
+  const pil = await page.evaluate(async () => {
+    const out = {};
+    pilotState = { enabled: false, enrolled: false }; renderStudyEntry();
+    out.hiddenWhenClosed = document.getElementById('studyHomeCard').innerHTML === '' && document.getElementById('setStudyLink').style.display === 'none';
+    try{ localStorage.removeItem('bt-study-dismissed'); }catch(e){}
+    pilotState = { enabled: true, enrolled: false, researcher: '<b>Akhil</b>', contact: 'akhil@beyondtoday.app' }; renderStudyEntry();
+    out.invite = /4-week study/.test(document.getElementById('studyHomeCard').innerText) && document.getElementById('setStudyLink').style.display === 'flex';
+    renderStudy(); const box = document.getElementById('studyBox');
+    out.consent = /voluntary/.test(box.innerText) && /deleted/.test(box.innerText) && !box.querySelector('b b') && /&lt;b&gt;Akhil/.test(box.innerHTML);
+    pilotState = { enabled: true, enrolled: true, baseline_done: false, consented_at: new Date().toISOString() }; renderStudy();
+    out.baselineQs = box.querySelectorAll('fieldset.pq').length === 5;
+    out.incompleteBlocked = collectStudyAnswers('baseline') === null;
+    box.querySelectorAll('fieldset.pq').forEach((f, i) => f.querySelectorAll('input')[i % 5].checked = true);
+    const a = collectStudyAnswers('baseline'); out.collected = a && a.q1 === 1 && a.q5 === 5;
+    pilotState = { enabled: true, enrolled: true, baseline_done: true, week4_done: false, consented_at: new Date(Date.now() - 10 * 864e5).toISOString() }; renderStudy();
+    out.waiting = /follow-up survey will be ready/.test(box.innerText) && !pilotWeek4Open(pilotState);
+    pilotState.consented_at = new Date(Date.now() - 29 * 864e5).toISOString(); renderStudy(); renderStudyEntry();
+    out.week4 = box.querySelectorAll('fieldset.pq').length === 7 && /follow-up survey is ready/.test(document.getElementById('studyHomeCard').innerText);
+    pilotState = null; renderStudyEntry();
+    return out;
+  });
+  ok('pilot study: hidden until opened, consent text escaped, both surveys collect every answer, follow-up waits 3 weeks', Object.values(pil).every(Boolean), JSON.stringify(pil));
+
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

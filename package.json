@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node tests/smoke.test.js"
+    "test": "node tests/smoke.test.js && node tests/a11y.test.js"
   },
   "devDependencies": {
+    "axe-core": "^4.10.2",
     "wrangler": "^4.0.0"
   }
 }
