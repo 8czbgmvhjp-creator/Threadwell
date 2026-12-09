@@ -35,3 +35,15 @@ A hospital that has not granted these just returns nothing; the rest of the sync
 The extra scopes are only requested once that company's app registration includes those APIs, by setting
 `P_CLINICAL` = `1` (for example `EPIC_CLINICAL`, `ORACLE_CLINICAL`, `ECW_CLINICAL`, `ATHENA_CLINICAL`).
 Patients who connected before need to reconnect once to grant the new access.
+
+## Watches and wearables
+**Log from the watch.** `health-ingest` takes quick check-ins (`{ "kind": "log", "date", "pain", "energy", "mood", "symptom", "note" }`) with a personal token.
+Apple Watch users make a Shortcut (steps are in the app under Fitness → Watch & devices). Android and Wear OS users get
+**Pain low / Pain high** buttons on the daily check-in and **Taken** on medicine reminders; the phone keeps its own device token.
+
+**Direct connections** (`wearable-connect` + `wearable-callback`, redirect `https://xebaboioiydakvjbqvhq.supabase.co/functions/v1/wearable-callback`):
+| Provider | Secrets | Notes |
+|---|---|---|
+| Google Health (Fitbit, Pixel Watch) | `GOOGLE_HEALTH_CLIENT_ID`, `GOOGLE_HEALTH_CLIENT_SECRET` | Google Cloud project with the Google Health API enabled. Scopes are "restricted": up to 100 test users before Google's review. |
+| Oura | `OURA_CLIENT_ID`, `OURA_CLIENT_SECRET` | 10 users before Oura approval. Oura's terms limit sending its data to AI. |
+Garmin isn't included: Garmin paused new developer applications. Samsung Galaxy Watch has no web API.
