@@ -300,6 +300,7 @@ async function completeLogin(username){
 
 async function logOut(){
   clearTimeout(autosaveTimer);
+  try{ await forgetDeviceToken(); }catch(e){}
   try{ await supabaseClient.auth.signOut(); }catch(e){}
   currentUser = null;
   currentUserId = null;
@@ -2811,7 +2812,7 @@ function routineToQuestions(){
   state.visitQs = state.visitQs.slice(-60); scheduleAutosave(); try{ renderVisitQs(); }catch(e){}
   showToast(n ? n + ' question' + (n === 1 ? '' : 's') + ' added ✓' : 'Already on your list');
 }
-function renderFitness(){ try{ renderFood(); renderExercise(); renderHrList(); if(fxTab === 'routine') renderRoutine(); }catch(e){} }
+function renderFitness(){ try{ renderFood(); renderExercise(); renderHrList(); if(fxTab === 'routine') renderRoutine(); }catch(e){} try{ if(!document.getElementById('watchLogBox').innerHTML) renderWatchLog(); renderWear(); }catch(e){} }
 /* ================= Quick log, flare mode, reminders, weather, cycle, visit questions, photos, caregiver share, install, tour ================= */
 const isDemo = () => typeof OFF !== 'undefined' && OFF.demo;
 const optsGet = () => (state.opts || (state.opts = { weather: false, cycle: false, remind: { on: false, meds: true, daily: '20:00', mTimes: { Morning: '08:00', Afternoon: '13:00', Evening: '20:00' } } }));
@@ -3069,12 +3070,14 @@ async function registerPush(){
     const { error } = await supabaseClient.from('push_subs').upsert({ endpoint: j.endpoint, user_id: currentUserId, p256dh: j.keys.p256dh, auth: j.keys.auth, tz });
     if(error){ logClientError('push-register', error.message); return false; }
     try{ localStorage.setItem('mct-push-on', '1'); }catch(e){}
+    ensureDeviceToken();
     return true;
   }catch(e){ logClientError('push-register', e && (e.name + ': ' + e.message)); return false; }
 }
 async function unregisterPush(){
   try{
     try{ localStorage.removeItem('mct-push-on'); }catch(e){}
+    forgetDeviceToken();
     if(!('serviceWorker' in navigator)) return;
     const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription();
     if(sub){ const ep = sub.endpoint; await sub.unsubscribe(); if(currentUserId && !isDemo()) await supabaseClient.from('push_subs').delete().eq('endpoint', ep); }
@@ -4573,7 +4576,7 @@ const _completeLoginOrig = completeLogin;
 completeLogin = async function(u){
   await _completeLoginOrig(u);
   if(OFF.ok && !OFF.demo){ try{ await OFF.put('meta', 'lastUid', currentUserId); }catch(e){} setTimeout(() => offerLegacyImport(false), 1500); }
-  updatePill(); renderSnapshots(); handleMyChartReturn(); refreshStudy(); setTimeout(() => pullHealthInbox(true), 2500);
+  updatePill(); renderSnapshots(); handleMyChartReturn(); refreshStudy(); handleWearReturn(); setTimeout(() => pullHealthInbox(true), 2500);
 };
 async function rememberAfterAuth(username, password){
   if(!OFF.ok || !currentUserId) return;
@@ -5256,6 +5259,7 @@ function applyHealthDays(days){
     if(ok(d.steps, 0, 200000)){ l.measures.steps = Math.round(d.steps); ch = true; }
     if(ok(d.rhr, 25, 220) && l.measures.hr === undefined){ l.measures.hr = Math.round(d.rhr); ch = true; }
     if(ok(d.hrv, 1, 400) && l.measures.hrv === undefined){ l.measures.hrv = Math.round(d.hrv); ch = true; }
+    if(ok(d.sleep_hours, 0.5, 20) && l.sleepLogged === false){ l.sleep = Math.round(d.sleep_hours * 2) / 2; l.sleepLogged = true; l.sleepSource = 'device'; ch = true; }
     const put = (id, type, min) => { if(!ok(min, 1, 1440)) return; state.activities = state.activities.filter(a => a.id !== id); state.activities.push({ id, date: d.date, type: String(type || 'Workout').slice(0, 30), min: Math.round(min), effort: HK_EFFORT[type] || 5 }); ch = true; };
     if(Array.isArray(d.workouts) && d.workouts.length) d.workouts.slice(0, 10).forEach((w, i) => put('ahs_' + d.date + '_' + i, w && w.type, w && w.minutes));
     else put('ahs_' + d.date, 'Workout', d.workout_minutes);
@@ -5271,15 +5275,176 @@ async function pullHealthInbox(force){
   try{
     const r = await supabaseClient.rpc('claim_health_inbox');
     const rows = Array.isArray(r.data) ? r.data : []; if(!rows.length) return;
-    let n = 0; rows.forEach(x => { n += applyHealthDays(x && x.p && x.p.days); });
+    let n = 0, q = 0; rows.forEach(x => { n += applyHealthDays(x && x.p && x.p.days); q += applyQuickLogs(x && x.p && x.p.logs); });
     await persist();
     await supabaseClient.rpc('ack_health_inbox', { p_ids: rows.map(x => x.id) });
     try{ render(); renderFitness(); }catch(e){}
-    if(n) showToast('Apple Health updated · ' + n + ' day' + (n === 1 ? '' : 's'));
+    if(q) showToast('Watch check-in' + (q === 1 ? '' : 's') + ' added · ' + q);
+    else if(n) showToast('Apple Health updated · ' + n + ' day' + (n === 1 ? '' : 's'));
   }catch(e){ console.error(e); }
   finally{ _hiBusy = false; }
 }
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') pullHealthInbox(false); });
+
+/* ---------- direct wearable connections: Fitbit / Pixel Watch (Google Health) and Oura ---------- */
+let wearState = null, _wearBusy = false;
+async function wearCall(action, extra){
+  const { data, error } = await supabaseClient.functions.invoke('wearable-connect', { body: Object.assign({ action }, extra || {}) });
+  if(error) throw error; return data || {};
+}
+function wearInfo(){ try{ return JSON.parse(localStorage.getItem('bt-wear-' + currentUserId) || 'null'); }catch(e){ return null; } }
+function wearSaveInfo(o){ try{ localStorage.setItem('bt-wear-' + currentUserId, JSON.stringify(o)); }catch(e){} }
+async function renderWear(refresh){
+  const el = document.getElementById('wearBox'); if(!el) return;
+  if(isDemo() || !currentUserId){ el.innerHTML = ''; return; }
+  if(refresh || !wearState){ try{ if(navigator.onLine) wearState = await wearCall('status'); }catch(e){ wearState = wearState || null; } }
+  const s = wearState; if(!s){ el.innerHTML = ''; return; }
+  const conn = s.connected || [], avail = (s.available || []).filter(a => !conn.some(c => c.id === a.id));
+  if(!conn.length && !avail.length){ el.innerHTML = ''; return; }
+  const when = t => t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not yet';
+  let h = '<div class="fg-h" style="margin-top:16px;">Connect your watch or ring directly</div><div class="sub">Steps, resting heart rate, HRV and sleep sync on their own, on Android and iPhone. Read-only: nothing is sent back to your device.</div>';
+  conn.forEach(c => { h += '<div class="mrow" style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><span><b>' + escapeHtml(c.label) + '</b><br><small>Last synced ' + escapeHtml(when(c.lastSync)) + '</small></span><span style="display:flex;gap:6px;"><button class="ghost" onclick="syncWear(true)">Sync now</button><button class="ghost" onclick="disconnectWear(\'' + c.id + '\')">Disconnect</button></span></div>'; });
+  avail.forEach(a => { h += '<button class="ghost" style="width:100%;margin-top:8px;" onclick="connectWear(\'' + a.id + '\')">Connect ' + escapeHtml(a.label) + '</button>'; });
+  el.innerHTML = h;
+}
+async function connectWear(id){
+  try{ const d = await wearCall('start', { provider: id }); if(d.url && /^https:\/\/(accounts\.google\.com|cloud\.ouraring\.com)\//.test(d.url)) location.href = d.url; else alert('That connection is not set up yet.'); }
+  catch(e){ alert('Could not start the connection. Check your internet and try again.'); }
+}
+async function disconnectWear(id){
+  if(!(await confirmDialog('Disconnect this device? Numbers already in the app stay.', true))) return;
+  try{ await wearCall('disconnect', { provider: id }); showToast('Disconnected'); }catch(e){ showToast('Could not disconnect right now'); }
+  renderWear(true);
+}
+async function syncWear(manual){
+  if(isDemo() || _wearBusy || !navigator.onLine || !currentUserId) return;
+  _wearBusy = true;
+  try{
+    const d = await wearCall('sync');
+    const n = applyHealthDays(Array.isArray(d.days) ? d.days : []);
+    wearSaveInfo({ lastSync: Date.now() });
+    if(n){ await persist(); try{ render(); renderFitness(); }catch(e){} }
+    const bad = (d.results || []).filter(r => !r.ok);
+    if(bad.some(r => r.error === 'reconnect')) showToast('A device needs to be connected again');
+    else if(manual) showToast(n ? 'Updated ' + n + ' day' + (n === 1 ? '' : 's') : (bad.length ? 'Could not sync right now' : 'Already up to date'));
+  }catch(e){ if(manual) showToast('Could not sync right now'); }
+  finally{ _wearBusy = false; renderWear(true); }
+}
+async function handleWearReturn(){
+  if(isDemo() || !currentUserId) return;
+  const q = window.__wearReturn;
+  if(q){ window.__wearReturn = null;
+    if(q === 'connected'){ switchView('fitness'); showToast('Connected ✓ Syncing…'); await syncWear(true); }
+    else alert(q === 'denied' ? 'Access was not approved.' : 'The connection did not finish. Please try again.');
+    return;
+  }
+  const i = wearInfo();
+  if(navigator.onLine && (!i || Date.now() - (i.lastSync || 0) > 6 * 3600 * 1000)){
+    try{ const s = await wearCall('status'); wearState = s; if((s.connected || []).length) syncWear(false); }catch(e){}
+  }
+}
+
+/* ---------- watch check-ins: Apple Watch Shortcut + Android / Wear OS notification buttons ---------- */
+// A small key-value store the service worker can read too (it cannot read localStorage).
+function swKv(mode, fn){
+  return new Promise((res) => {
+    try{
+      const rq = indexedDB.open('bt-sw', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+      rq.onsuccess = () => { try{ const tx = rq.result.transaction('kv', mode); const st = tx.objectStore('kv'); const out = fn(st); tx.oncomplete = () => res(out && out.result !== undefined ? out.result : out); tx.onerror = () => res(null); }catch(e){ res(null); } };
+      rq.onerror = () => res(null);
+    }catch(e){ res(null); }
+  });
+}
+const swKvGet = k => swKv('readonly', st => st.get(k));
+const swKvSet = (k, v) => swKv('readwrite', st => st.put(v, k));
+const swKvDel = k => swKv('readwrite', st => st.delete(k));
+// The phone keeps its own token so a notification button can log without opening the app.
+async function ensureDeviceToken(){
+  try{
+    if(isDemo() || !currentUserId) return false;
+    const have = await swKvGet('device');
+    if(have && have.uid === currentUserId && /^mct_[0-9a-f]{48}$/.test(have.token || '')) return true;
+    const r = await supabaseClient.rpc('create_device_token', { p_label: 'Phone notifications' });
+    if(r.error || !r.data) return false;
+    await swKvSet('device', { uid: currentUserId, token: r.data, url: AH_URL });
+    return true;
+  }catch(e){ return false; }
+}
+async function forgetDeviceToken(){ try{ await swKvDel('device'); }catch(e){} }
+
+// Apply check-ins that arrived from a watch or a notification button.
+function applyQuickLogs(logs){
+  ensureExtras(); let n = 0;
+  (logs || []).forEach(q => {
+    if(!q || !/^\d{4}-\d{2}-\d{2}$/.test(q.date || '')) return;
+    const l = ensureLog(q.date); if(!l.touched) l.touched = {}; let ch = false;
+    ['pain', 'energy', 'mood'].forEach(k => { const v = q[k]; if(typeof v === 'number' && v >= 0 && v <= 10){ l[k] = Math.round(v); l.touched[k] = true; ch = true; } });
+    if(typeof q.symptom === 'string' && q.symptom.trim()){
+      const want = q.symptom.trim().toLowerCase(); let hit = false;
+      state.conditions.forEach(c => (c.symptoms || []).forEach(s => {
+        if(String(s).toLowerCase() === want){ const arr = l.symptomsByCondition[c.id] || (l.symptomsByCondition[c.id] = []); if(arr.indexOf(s) < 0) arr.push(s); hit = true; }
+      }));
+      if(!hit) l.note = (l.note ? l.note + '\n' : '') + 'From watch: ' + q.symptom.trim().slice(0, 60);
+      ch = true;
+    }
+    if(typeof q.note === 'string' && q.note.trim()){ l.note = (l.note ? l.note + '\n' : '') + q.note.trim().slice(0, 280); ch = true; }
+    if(['Morning', 'Afternoon', 'Evening'].indexOf(q.meds_slot) >= 0){
+      if(!Array.isArray(l.medsOn)) l.medsOn = [];
+      state.meds.filter(m => m.time === q.meds_slot).forEach(m => { if(l.medsOn.indexOf(m.id) < 0) l.medsOn.push(m.id); });
+      ch = true;
+    }
+    if(ch) n++;
+  });
+  return n;
+}
+
+function renderWatchLog(token){
+  const el = document.getElementById('watchLogBox'); if(!el) return;
+  if(isDemo()){ el.innerHTML = '<div class="sub">Available when you are signed in to your own account.</div>'; return; }
+  let h = '<div class="fg-h" style="margin-top:16px;">Log from your watch</div>'
+    + '<div class="sub"><b>Apple Watch:</b> make a one-tap Shortcut that asks for your pain (and anything else) and sends it here. It also works with Siri: "Log pain".</div>'
+    + '<button class="ghost" style="width:100%;margin-top:8px;" onclick="startWatchLog()">' + (token ? 'Make another Apple Watch token' : 'Set up Apple Watch logging') + '</button>';
+  if(token){
+    const body = '{ "kind": "log", "date": …, "pain": …, "source": "watch" }';
+    h += '<div class="neutral" style="margin-top:10px;"><b>Your watch token. It is shown only once.</b><br><code style="word-break:break-all;user-select:all;">' + escapeHtml(token) + '</code>'
+      + '<button class="ghost" style="width:100%;margin-top:8px;" onclick="copyAh(\'Bearer ' + token + '\')">Copy "Bearer …" header value</button>'
+      + '<button class="ghost" style="width:100%;margin-top:8px;" onclick="copyAh(AH_URL)">Copy the address to send to</button></div>'
+      + '<ol class="plain-list" style="margin-top:10px;">'
+      + '<li>On your iPhone open <b>Shortcuts</b>, tap <b>+</b>, and name it <b>Log pain</b>.</li>'
+      + '<li>Add <b>Ask for Input</b>: Input Type <b>Number</b>, prompt "Pain 0 to 10".</li>'
+      + '<li>Add <b>Format Date</b> on <b>Current Date</b>, Custom format <b>yyyy-MM-dd</b>.</li>'
+      + '<li>Add <b>Get Contents of URL</b>. URL: the address above. Method <b>POST</b>. Header <b>Authorization</b> = the "Bearer …" value. Request Body <b>JSON</b> with fields <b>kind</b> = log, <b>date</b> = Formatted Date, <b>pain</b> = Provided Input, <b>source</b> = watch. You can add <b>mood</b>, <b>energy</b> (0 to 10), <b>symptom</b> or <b>note</b> the same way.</li>'
+      + '<li>Tap the <b>ⓘ</b> (Details) and turn on <b>Show on Apple Watch</b>. It now appears in the Shortcuts app on your watch, and you can add it as a complication.</li></ol>'
+      + '<p class="note-hint">The body looks like ' + escapeHtml(body) + '. Treat the token like a password. Settings → Disconnect watch logging turns all of them off.</p>';
+  }
+  h += '<div class="sub" style="margin-top:12px;"><b>Android phones and Wear OS watches:</b> turn on reminders. The daily check-in shows <b>Pain low</b> / <b>Pain high</b> buttons, and medicine reminders show <b>Taken</b>, right on the notification. Your watch shows the same buttons.</div>'
+    + '<button class="ghost" style="width:100%;margin-top:8px;" onclick="testWatchButtons()">Send a test notification with buttons</button>'
+    + '<div class="sub" style="margin-top:8px;"><b>Reminders on any watch:</b> Apple Watch and Wear OS show this app\'s reminders when your phone is locked. On iPhone, add Beyond Today to your Home Screen and allow notifications.</div>'
+    + '<button class="ghost" style="width:100%;margin-top:8px;" onclick="revokeWatchLog()">Disconnect watch logging</button>';
+  el.innerHTML = h;
+}
+async function startWatchLog(){
+  if(isDemo()) return;
+  const r = await supabaseClient.rpc('create_device_token', { p_label: 'Apple Watch' });
+  if(r.error || !r.data){ alert('Could not make a token. ' + ((r.error && r.error.message) || '')); return; }
+  renderWatchLog(r.data);
+}
+async function revokeWatchLog(){
+  if(!(await confirmDialog('Turn off watch logging? Your Apple Watch Shortcut and the buttons on notifications stop working. Check-ins already in the app stay.', true))) return;
+  await supabaseClient.rpc('revoke_device_tokens'); await forgetDeviceToken(); renderWatchLog(); showToast('Watch logging turned off');
+}
+async function testWatchButtons(){
+  try{
+    if(!('serviceWorker' in navigator) || !('Notification' in window)){ showToast('This browser cannot show notifications'); return; }
+    if(Notification.permission !== 'granted'){ const p = await Notification.requestPermission(); if(p !== 'granted'){ showToast('Allow notifications first'); return; } }
+    const ok = await ensureDeviceToken();
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification('How is your pain right now?', { body: ok ? 'Tap a button. It is saved without opening the app.' : 'Buttons work once you are online and signed in.', tag: 'daily-test',
+      actions: [{ action: 'pain-low', title: 'Pain low' }, { action: 'pain-high', title: 'Pain high' }], data: { kind: 'daily' } });
+    if(!('actions' in Notification.prototype) && !(window.Notification && Notification.maxActions)) showToast('Sent. This device shows notifications without buttons (iPhone does this).');
+  }catch(e){ showToast('Could not send the test notification'); }
+}
 
 /* ---------- log summary, streak celebration, Apple Health import ---------- */
 function streakNow(){
@@ -5557,6 +5722,7 @@ async function enterDemo(){
 /* ----- startup (works with no connection) ----- */
 bootstrap = async function(){
   OFF.demo = new URLSearchParams(location.search).get('demo') === '1';
+  { const wq = new URLSearchParams(location.search).get('wearable'); if(wq){ window.__wearReturn = wq; try{ const u = new URL(location.href); u.searchParams.delete('wearable'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }catch(e){} } }
   { const mq = new URLSearchParams(location.search).get('mychart'); if(mq){ window.__mcReturn = mq; try{ const u = new URL(location.href); u.searchParams.delete('mychart'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }catch(e){} } }
   initTheme(); applyDisplaySize(); applyFont(); applyPrefs(); labelInputs();
   await OFF.init();

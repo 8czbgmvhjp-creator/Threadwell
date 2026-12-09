@@ -368,6 +368,35 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
   });
   ok('pilot study: hidden until opened, consent text escaped, both surveys collect every answer, follow-up waits 3 weeks', Object.values(pil).every(Boolean), JSON.stringify(pil));
 
+  console.log('Watch check-ins and wearables');
+  const w = await page.evaluate(() => {
+    const ds = (() => { const d = new Date(); return toDs(d); })();
+    const c = state.conditions[0]; const sym = (c && c.symptoms && c.symptoms[0]) || 'Nausea';
+    const slot = 'Morning'; state.meds.forEach(m => { if(!m.time) m.time = slot; });
+    const slotMeds = state.meds.filter(m => m.time === slot).map(m => m.id);
+    const before = JSON.parse(JSON.stringify(state.logs[ds] || {}));
+    const n = applyQuickLogs([
+      { date: ds, pain: 7, mood: 3, source: 'watch' },
+      { date: ds, symptom: String(sym).toUpperCase() },
+      { date: ds, symptom: '<img src=x onerror=alert(1)>' },
+      { date: ds, meds_slot: slot },
+      { date: 'bad', pain: 3 }, { date: ds, pain: 99 }
+    ]);
+    const l = state.logs[ds];
+    const scores = l.pain === 7 && l.mood === 3 && l.touched.pain && l.touched.mood;
+    const symptom = !c || (l.symptomsByCondition[c.id] || []).indexOf(sym) >= 0;
+    const unknownInNote = /From watch: <img/.test(l.note || '');
+    const meds = slotMeds.every(id => l.medsOn.indexOf(id) >= 0);
+    const counted = n === 4;
+    const days = applyHealthDays([{ date: ds, sleep_hours: 6.6, steps: 4321 }]);
+    const sleepOk = days === 1 && l.measures.steps === 4321;
+    const _d = OFF.demo; OFF.demo = false; renderWatchLog('mct_' + 'ab'.repeat(24)); OFF.demo = _d;
+    const box = document.getElementById('watchLogBox').innerText;
+    const ui = /Show on Apple Watch/.test(box) && /Wear OS/.test(box) && /mct_abab/.test(box);
+    return { scores, symptom, unknownInNote, meds, counted, sleepOk, ui };
+  });
+  ok('watch check-ins: scores, symptoms matched by name, unknown text kept as plain note, meds slot marked taken, bad entries ignored; device sleep/steps merge; setup UI', Object.values(w).every(Boolean), JSON.stringify(w));
+
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
