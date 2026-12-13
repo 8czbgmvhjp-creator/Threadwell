@@ -4651,7 +4651,12 @@ async function submitOffPw(){
     }
     const acct = await OFF.get('accounts', currentUserId);
     if(!acct || !acct.loginEmail){ err.textContent = 'Log out and sign in again online.'; return; }
-    const { error } = await supabaseClient.auth.signInWithPassword({ email: acct.loginEmail, password: pw });
+    let { error } = await supabaseClient.auth.signInWithPassword({ email: acct.loginEmail, password: pw });
+    if(error && acct.username){
+      // The saved sign-in address may be an old one: look up the current private one and try once more.
+      const { data: em } = await supabaseClient.rpc('get_email_for_username', { uname: acct.username });
+      if(em && em !== acct.loginEmail) ({ error } = await supabaseClient.auth.signInWithPassword({ email: em, password: pw }));
+    }
     if(error){ err.textContent = 'Incorrect password.'; return; }
     closeOffPw();
     rememberAfterAuth(acct.username, pw);
