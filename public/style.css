@@ -1203,3 +1203,19 @@ button.primary:hover{filter:brightness(1.07)}
 #pqComment{width:100%;box-sizing:border-box}
 .pilot-t{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
 .pilot-t th,.pilot-t td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+
+/* ribbon tooltips at the edges stay on screen (no sideways scrolling) */
+.ribbon .col:nth-child(-n+5) .tip{left:0;transform:none;}
+.ribbon .col:nth-last-child(-n+5) .tip{left:auto;right:0;transform:none;}
+/* getting-started checklist */
+.start-card .sub{margin:2px 0 8px;}
+.start-step{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 2px;background:none;border:0;border-top:1px solid var(--line);color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+.start-step i{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:13px;}
+.start-step span{flex:1;}
+.start-step b{color:var(--ink-faint);font-weight:400;}
+.start-step.done{cursor:default;}
+.start-step.done span{color:var(--ink-faint);text-decoration:line-through;}
+.start-step.done i{background:var(--juniper);border-color:var(--juniper);color:var(--paper);}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
+#homeWeek[hidden],#homeApptCard[hidden],#recoveryNudge[hidden],#backupNudge[hidden],#weeklyBanner[hidden],#installCard[hidden]{display:none!important;}
+#refillBanner:not(:empty){margin-bottom:12px;}

@@ -2188,10 +2188,8 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- first-run tour ---------- */
 const TOUR = [
   ['👋','Welcome to Beyond Today','A private place to track how you feel, spot patterns, and be ready for appointments.'],
-  ['🏠','Check in on Home','Tap a face for pain, energy, and mood in a few seconds, and mark your medications as taken.'],
-  ['➕','Add details on Log','Symptoms, triggers, measurements, flare episodes, events, sleep, notes, and photos all live here.'],
-  ['📈','See patterns on Trends','Charts, a pain calendar, possible triggers, and experiments show what changes over time.'],
-  ['📋','Share with your provider','The Report tab builds a summary you can share or print. Need help finding something? Tap the ? button.']
+  ['✅','Check in each day','Tap Check in to record pain, energy and mood in a few seconds. Add symptoms, sleep or notes only if you want to.'],
+  ['📋','See patterns and share','Trends shows what changes over time, and Report builds a one-page summary for your doctor. Tap ? any time for help.']
 ];
 let tourI = 0;
 function showTour(){ tourI = 0; renderTour(); document.getElementById('tourOverlay').classList.remove('hidden'); }
@@ -4051,7 +4049,8 @@ function renderHomeExtras(){
     sn.innerHTML = cell('Pain', t('pain')) + cell('Energy', t('energy')) + cell('Mood', t('mood')) + cell('Sleep (h)', (log && hasSleep(log)) ? log.sleep : null);
   }
   const na = document.getElementById('homeNextAppt');
-  if(na){ const list = upcomingAppts(); na.innerHTML = list.length ? '<div class="appt"><div><b>' + escapeHtml(list[0].title) + '</b><small>' + escapeHtml(fmtApptDate(list[0])) + (list[0].place ? ' · ' + escapeHtml(list[0].place) : '') + '</small></div></div>' : '<div class="empty" style="padding:0;text-align:left;">Nothing scheduled.</div>'; }
+  if(na){ const list = upcomingAppts(); na.innerHTML = list.length ? '<div class="appt"><div><b>' + escapeHtml(list[0].title) + '</b><small>' + escapeHtml(fmtApptDate(list[0])) + (list[0].place ? ' · ' + escapeHtml(list[0].place) : '') + '</small></div></div>' : '';
+    const ac = document.getElementById('homeApptCard'); if(ac) ac.hidden = !list.length; }
 }
 function renderHome(){
   if(!document.getElementById('homeGreeting')) return;
@@ -5786,3 +5785,35 @@ async function toggleActivity(){
     box.innerHTML = (data || []).length ? '<ul class="act-list">' + data.map(r => '<li><span>' + escapeHtml(ACT_LABELS[r.action] || String(r.action).replace(/_/g, ' ')) + '</span><small>' + escapeHtml(new Date(r.at).toLocaleString([], { dateStyle:'medium', timeStyle:'short' })) + '</small></li>').join('') + '</ul><p class="learn-note">Kept for 1 year. Sign-ins are tracked separately by the login service. If you see something you did not do, change your password and tap “Sign out of all other devices”.</p>' : '<p class="sub">Nothing recorded yet.</p>';
   }catch(e){ box.innerHTML = '<p class="sub">Could not load activity. Try again later.</p>'; }
 }
+
+
+/* ---- Home: getting-started checklist, and only one reminder card at a time ---- */
+function startKey(){ return 'mct-start-x:' + (currentUserId || 'demo'); }
+function renderStartCard(){
+  const el = document.getElementById('startCard'); if(!el) return;
+  let gone = false; try{ gone = localStorage.getItem(startKey()) === '1'; }catch(e){}
+  const steps = [
+    ['Pick the conditions you track', state.conditions.length > 0, "openOnboarding()"],
+    ['Add your medications', state.meds.length > 0, "openSettings();showSetPane('manage')"],
+    ['Do your first check-in', Object.keys(state.logs).some(ds => gateLog(state.logs[ds])), "switchView('log')"]
+  ];
+  const left = steps.filter(s => !s[1]).length;
+  if(gone || isDemo() || !left){ el.innerHTML = ''; return; }
+  el.innerHTML = '<div class="card start-card"><div class="home-section-heading"><h2>Getting started</h2><button class="section-link" onclick="hideStartCard()">Hide</button></div>'
+    + '<p class="sub">' + (steps.length - left) + ' of ' + steps.length + ' done. These take about two minutes.</p>'
+    + steps.map(s => '<button class="start-step' + (s[1] ? ' done' : '') + '"' + (s[1] ? ' disabled' : ' onclick="' + s[2] + '"') + '><i aria-hidden="true">' + (s[1] ? '✓' : '') + '</i><span>' + s[0] + '</span>' + (s[1] ? '<span class="sr-only"> (done)</span>' : '<b aria-hidden="true">›</b>') + '</button>').join('')
+    + '</div>';
+}
+function hideStartCard(){ try{ localStorage.setItem(startKey(), '1'); }catch(e){} renderStartCard(); }
+function oneNudge(){
+  let shown = false;
+  ['recoveryNudge', 'backupNudge', 'weeklyBanner', 'installCard'].forEach(id => {
+    const el = document.getElementById(id); if(!el) return;
+    const has = el.innerHTML.trim() !== '';
+    el.hidden = has && shown; if(has) shown = true;
+  });
+}
+{ const _rhe5 = renderHomeExtras; renderHomeExtras = function(){ _rhe5(); try{ renderStartCard(); oneNudge(); }catch(e){} }; }
+{ const _rcm = rcMark; rcMark = function(){ _rcm.apply(this, arguments); try{ oneNudge(); }catch(e){} }; }
+{ const _bl = backupLater; backupLater = function(){ _bl.apply(this, arguments); try{ oneNudge(); }catch(e){} }; }
+{ const _hi = hideInstall; hideInstall = function(){ _hi.apply(this, arguments); try{ oneNudge(); }catch(e){} }; }
