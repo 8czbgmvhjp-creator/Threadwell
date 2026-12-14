@@ -1272,3 +1272,11 @@ header.top{background:color-mix(in srgb,var(--paper) 88%,transparent)!important;
 .add-row.hidden,.add-row[hidden]{display:none!important}
 .add-row input{flex:1 1 auto!important;min-width:0!important;width:auto!important}
 .add-row button{flex:0 0 auto!important;width:auto!important;padding:0 18px!important;border-radius:var(--r-pill)!important}
+
+/* ===== Simpler screens ===== */
+#statStrip{display:none!important}
+#view-home .ribbon-wrap{margin:0 0 16px!important;padding:14px 16px!important;background:var(--paper-raised);border:1px solid var(--line-soft);border-radius:var(--r-card);box-shadow:var(--soft-shadow)}
+#themeToggleBtn{display:none!important}
+.sum-items{display:none!important}
+#scoreCard .ceil small{display:none!important}
+#scoreCard .ceil{font-size:13px!important}

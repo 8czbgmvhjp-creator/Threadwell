@@ -46,7 +46,9 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
   ok('welcome tour appears for a first-time visitor', await page.locator('#tourOverlay:not(.hidden)').count() > 0);
   await page.evaluate(() => endTour()); await page.waitForTimeout(200);
   ok('home loads with a greeting', await page.locator('text=/Good (morning|afternoon|evening)/').first().isVisible());
-  ok('quick-log water card is shown', await page.locator('text=Water (glasses)').first().isVisible());
+  await page.evaluate(() => switchView('log')); await page.waitForTimeout(150);
+  ok('quick-log water card is shown on Check in', await page.locator('text=Water (glasses)').first().isVisible());
+  await page.evaluate(() => switchView('home')); await page.waitForTimeout(150);
 
   for (const v of ['log', 'trends', 'fitness', 'appointments', 'library', 'report', 'feedback', 'home']) {
     await page.locator('[data-view="' + v + '"]').first().click(); await page.waitForTimeout(250);
