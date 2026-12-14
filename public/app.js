@@ -5477,7 +5477,7 @@ function renderLogSummary(){
     return '<div class="q-row"><div class="q-label">' + q.label + '</div><div class="q-opts">' + q.opts.map(o => '<button class="q-opt ' + (near === o ? 'on' : '') + '" onclick="setQuickLog(\'' + q.key + '\',' + o[2] + ')" aria-label="' + q.label + ': ' + o[1] + '">' + o[0] + '<small>' + o[1] + '</small></button>').join('') + '</div></div>';
   }).join('');
   const meds = medsAll ? '<div class="form-section-title" style="margin:12px 0 6px;">Medications taken</div><div class="chip-row">' + state.meds.map(m => '<div class="chip ' + (taken.includes(m.id) ? 'on' : '') + '" role="button" tabindex="0" onclick="toggleMed(\'' + m.id + '\')">' + escapeHtml(m.name) + '</div>').join('') + '</div>' : '';
-  el.innerHTML = '<h2>' + (isToday ? "Today's summary" : 'Summary · ' + escapeHtml(dateLabel(parseDate(ds)))) + '</h2>' +
+  el.innerHTML = '<h2>' + (isToday ? 'How are you today?' : 'How you were · ' + escapeHtml(dateLabel(parseDate(ds)))) + '</h2>' +
     '<div class="sum-top"><span class="sum-streak">' + stLine + '</span><small style="color:var(--ink-soft)">' + n + ' of ' + items.length + ' logged</small></div>' +
     '<div class="sum-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
     '<div class="sum-items">' + items.map(x => '<span class="' + (x[1] ? 'done' : '') + '">' + (x[1] ? '✓ ' : '') + x[0] + '</span>').join('') + '</div>' +
@@ -5820,3 +5820,6 @@ function oneNudge(){
 { const _rcm = rcMark; rcMark = function(){ _rcm.apply(this, arguments); try{ oneNudge(); }catch(e){} }; }
 { const _bl = backupLater; backupLater = function(){ _bl.apply(this, arguments); try{ oneNudge(); }catch(e){} }; }
 { const _hi = hideInstall; hideInstall = function(){ _hi.apply(this, arguments); try{ oneNudge(); }catch(e){} }; }
+
+/* simpler screens: the 14-day chart lives on Home under today's numbers */
+(function(){ try{ const r = document.querySelector('.ribbon-wrap'), s = document.getElementById('homeSnap'); if(r && s) s.after(r); }catch(e){} })();
