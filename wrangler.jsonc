@@ -10,7 +10,7 @@
     "run_worker_first": true
   },
   "vars": {
-    "APP_VERSION": "20261213b"
+    "APP_VERSION": "20261213c"
   },
   "observability": { "enabled": true }
 }

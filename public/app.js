@@ -1532,7 +1532,7 @@ function renderCalendar(){
     const pct = l ? 12 + Math.round(l.pain*4.5) : 0;  // capped so the day number stays readable (WCAG contrast)
     h += '<div class="cal-d' + (inWin ? '' : ' out') + '" style="' + (l ? 'background:color-mix(in srgb,var(--berry) ' + pct + '%,transparent)' : '') + '" onclick="jumpToDay(\'' + ds + '\')">' + d + (l ? '<small>' + l.pain + '</small>' : '') + (evDays[ds] ? '<small>●</small>' : '') + '</div>';
   }
-  el.innerHTML = h + '</div><div class="sub" style="margin-top:10px;">Showing only the last ' + trendRange + ' days (faded days are outside that range). Darker means higher pain; the small number is that day\'s pain score.</div>';
+  el.innerHTML = h + '</div><div class="sub" style="margin-top:10px;">Last ' + trendRange + ' days. Darker means more pain; the small number is the pain score.</div>';
 }
 function saveQuestions(){ state.reportQuestions = document.getElementById('reportQuestions').value.slice(0,1000); scheduleAutosave(); }
 async function shareReport(){
@@ -1541,7 +1541,7 @@ async function shareReport(){
   const text = 'Beyond Today visit report (' + document.getElementById('reportRange').textContent + ')\n\n' + body + (q ? '\n\nQuestions for my provider:\n' + q : '');
   try{ if(navigator.share){ await navigator.share({title:'Beyond Today visit report', text}); return; } }catch(e){ if(e && e.name === 'AbortError') return; }
   try{ await navigator.clipboard.writeText(text); alert('Report copied to your clipboard.'); }
-  catch(e){ alert('Sharing is not available here — use Print / save as PDF instead.'); }
+  catch(e){ alert('Sharing is not available here — use Print or save as PDF instead.'); }
 }
 function exportCsv(){
   const esc = v => { let t = String(v==null?'':v).replace(/\r?\n/g,' '); if(/^[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g,'""') + '"'; };
@@ -1756,7 +1756,7 @@ const HELP_KB = [
   {k:['note','notes','photo','photos','picture','journal'], a:"On the Log tab, the Notes & photos card lets you write a note and attach up to 3 photos per day.", go:['Open Log',{t:'view',v:'log'}]},
   {k:['past day','yesterday','another day','edit day','earlier','previous day','calendar'], a:"Tap any day on the Trends calendar, or on the week strip on Home, to open that day in the Log tab and edit it.", go:['Open Trends',{t:'view',v:'trends'}]},
   {k:['chart','charts','graph','trend','trends','range','30 days','90 days','7 days'], a:"The Trends tab has the charts, a calendar shaded by pain, and 7 / 14 / 30 / 90-day buttons at the top.", go:['Open Trends',{t:'view',v:'trends'}]},
-  {k:['report','doctor','provider','appointment','visit','print','pdf','share report'], a:"The Report tab builds a summary for a visit. Pick a date range, write your questions for the provider, then Share or Print / save as PDF.", go:['Open Report',{t:'view',v:'report'}]},
+  {k:['report','doctor','provider','appointment','visit','print','pdf','share report'], a:"The Report tab builds a summary for a visit. Pick a date range, write your questions for the provider, then Share, or Print or save as PDF.", go:['Open Report',{t:'view',v:'report'}]},
   {k:['export','backup','download','csv','spreadsheet','my data','json'], a:"Go to More → Data & backup. You can export a JSON backup or a CSV for spreadsheets.", go:['Open Data & backup',{t:'set',pane:'data'}]},
   {k:['dark mode','light mode','dark','light','theme','night'], a:"Use the Light/Dark button at the top of the screen, or More → General.", go:['Open General',{t:'set',pane:'general'}]},
   {k:['font','typeface','text style'], a:"Go to More → General → Font and pick one.", go:['Open General',{t:'set',pane:'general'}]},
@@ -2241,9 +2241,12 @@ function renderTimeline(){ ensureExtras();
     const l = state.logs[ds]; const evs = state.events.filter(e => e.date === ds).map(e => e.label); const sy = [];
     Object.keys(l.symptomsByCondition || {}).forEach(cid => (l.symptomsByCondition[cid] || []).forEach(x => sy.push(x)));
     return {ds, l, evs, sy, hay:[l.note || '', evs.join(' '), (l.triggers || []).join(' '), sy.join(' ')].join(' ').toLowerCase()};
-  }).filter(r => (r.l.note || r.evs.length || r.sy.length) && (!q || r.hay.indexOf(q) >= 0)).slice(0, 60);
-  el.innerHTML = rows.length ? rows.map(r => '<div class="mrow" style="cursor:pointer;" onclick="jumpToDay(\'' + r.ds + '\')"><b>' + r.ds + '</b>' + (gateLog(r.l) ? ' <small>pain ' + r.l.pain + '</small>' : '') + '<br><small>' + escapeHtml([r.l.note ? r.l.note.slice(0,120) : '', r.evs.length ? '📍 ' + r.evs.join(', ') : '', r.sy.length ? 'Symptoms: ' + r.sy.join(', ') : ''].filter(Boolean).join(' · ')) + '</small></div>').join('')
+  }).filter(r => (r.l.note || r.evs.length || r.sy.length) && (!q || r.hay.indexOf(q) >= 0)).slice(0, q || window.__tlAll ? 60 : 8);
+  const more = !q && !window.__tlAll && rows.length === 8;
+  const nice = ds => new Date(ds + 'T00:00:00').toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric', year: ds.slice(0,4) === todayStr().slice(0,4) ? undefined : 'numeric' });
+  el.innerHTML = rows.length ? rows.map(r => '<div class="mrow" style="cursor:pointer;" onclick="jumpToDay(\'' + r.ds + '\')"><b>' + nice(r.ds) + '</b>' + (gateLog(r.l) ? ' <small>pain ' + r.l.pain + '</small>' : '') + '<br><small>' + escapeHtml([r.l.note ? r.l.note.slice(0,120) : '', r.evs.length ? '📍 ' + r.evs.join(', ') : '', r.sy.length ? 'Symptoms: ' + r.sy.join(', ') : ''].filter(Boolean).join(' · ')) + '</small></div>').join('')
     : '<div class="neutral">' + (q ? 'Nothing matches that search.' : 'Notes, events, and symptoms you log will show up here.') + '</div>';
+  if(more) el.innerHTML += '<button class="ghost" style="margin-top:10px;" onclick="window.__tlAll=true;renderTimeline()">Show more</button>';
 }
 function fmtTime(t){
   if(!t || lsGet('threadwell-24h','0') === '1') return t;
@@ -3720,7 +3723,7 @@ function renderMyChartBox(){
 function mcResultsHtml(results, q){
   const have = new Set(((mcInfo() || {}).connections || []).map(c => String(c.base).toLowerCase()));
   if(!q.trim()) return '';
-  if(!results.length) return '<p class="learn-note">No matches. Try a shorter name or your city, like “Duke”, “Atrium” or “Charlotte”. If yours isn’t listed, use “Import my record”.</p>';
+  if(!results.length) return '<p class="learn-note">No matches. Try a shorter name or your city, like “Duke”, “Atrium” or “Charlotte”. If yours isn’t listed, import a record file.</p>';
   return results.map(p => {
     const on = have.has(String(p.base).toLowerCase());
     const sub = [p.place, p.label].filter(Boolean).join(' · ');
@@ -3775,7 +3778,7 @@ function openProviderPicker(){
     + '<p class="sub">Search by name or city. Works with Epic MyChart and other patient portals.</p>'
     + '<input id="mcSearch" type="search" placeholder="e.g. Duke, Atrium, Charlotte" autocomplete="off" aria-label="Search hospitals and clinics">'
     + '<div id="mcResults" class="mc-results" aria-live="polite"></div>'
-    + '<p class="learn-note">Don’t see yours? It may not offer patient connections yet. You can still use “Import my record”.</p>'
+    + '<p class="learn-note">Don’t see yours? It may not offer patient connections yet. You can still import a record file.</p>'
     + '<button class="ghost" style="width:100%;margin-top:6px;" onclick="mcCloseProviderPicker()">Cancel</button></div>';
   o.addEventListener('click', e => { if(e.target === o) mcCloseProviderPicker(); });
   document.body.appendChild(o);
