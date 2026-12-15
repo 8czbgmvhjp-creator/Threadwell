@@ -398,6 +398,22 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
     return { scores, symptom, unknownInNote, meds, counted, sleepOk, ui };
   });
   ok('watch check-ins: scores, symptoms matched by name, unknown text kept as plain note, meds slot marked taken, bad entries ignored; device sleep/steps merge; setup UI', Object.values(w).every(Boolean), JSON.stringify(w));
+  const nh = await page.evaluate(async () => {
+    const now = new Date(); const iso = d => d.toISOString();
+    const y = new Date(now); y.setDate(y.getDate() - 1); y.setHours(12, 0, 0, 0);
+    const night = new Date(y); night.setHours(23, 0, 0, 0); const morn = new Date(y); morn.setDate(morn.getDate() + 1); morn.setHours(6, 30, 0, 0);
+    window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios', Plugins: { Health: {
+      queryAggregated: async o => ({ samples: o.dataType === 'steps' ? [{ startDate: iso(y), value: 8123 }] : o.dataType === 'restingHeartRate' ? [{ startDate: iso(y), value: 61.4 }] : [{ startDate: iso(y), value: 0 }] }),
+      readSamples: async () => ({ samples: [
+        { startDate: iso(night), endDate: iso(new Date(night.getTime() + 3 * 3600e3)), value: 180, sleepState: 'deep' },
+        { startDate: iso(new Date(night.getTime() + 3 * 3600e3)), endDate: iso(morn), value: 270, sleepState: 'rem' },
+        { startDate: iso(night), endDate: iso(morn), value: 450, sleepState: 'inBed' } ] }) } } };
+    const days = await nativeHealthRead(3); delete window.Capacitor;
+    const ys = localDayOfIso(iso(y)), ts = localDayOfIso(iso(morn));
+    const a = days.find(d => d.date === ys) || {}, b = days.find(d => d.date === ts) || {};
+    return { steps: a.steps === 8123, rhr: Math.round(a.rhr) === 61, noZeroHrv: a.hrv === undefined, sleep: b.sleep_hours === 7.5, native: isNativeApp() === false };
+  });
+  ok('native app: Apple Health / Health Connect daily steps, resting HR and sleep (in-bed time ignored) read correctly', Object.values(nh).every(Boolean), JSON.stringify(nh));
 
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();

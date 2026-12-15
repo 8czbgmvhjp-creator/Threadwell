@@ -1,0 +1,20 @@
+{
+  "name": "beyond-today-native",
+  "private": true,
+  "version": "1.0.0",
+  "description": "iPhone and Android app shell for Beyond Today (Capacitor). The app itself is the web app in ../public.",
+  "scripts": {
+    "sync": "cap sync",
+    "ios": "cap open ios",
+    "android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capgo/capacitor-health": "^9.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}
