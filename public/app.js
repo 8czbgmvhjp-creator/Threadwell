@@ -4578,7 +4578,7 @@ const _completeLoginOrig = completeLogin;
 completeLogin = async function(u){
   await _completeLoginOrig(u);
   if(OFF.ok && !OFF.demo){ try{ await OFF.put('meta', 'lastUid', currentUserId); }catch(e){} setTimeout(() => offerLegacyImport(false), 1500); }
-  updatePill(); renderSnapshots(); handleMyChartReturn(); refreshStudy(); handleWearReturn(); setTimeout(() => pullHealthInbox(true), 2500);
+  updatePill(); renderSnapshots(); handleMyChartReturn(); refreshStudy(); handleWearReturn(); setTimeout(() => pullHealthInbox(true), 2500); setTimeout(() => { try{ nativeHealthSync(false); }catch(e){} }, 3000);
 };
 async function rememberAfterAuth(username, password){
   if(!OFF.ok || !currentUserId) return;
@@ -5823,3 +5823,83 @@ function oneNudge(){
 
 /* simpler screens: the 14-day chart lives on Home under today's numbers */
 (function(){ try{ const r = document.querySelector('.ribbon-wrap'), s = document.getElementById('homeSnap'); if(r && s) s.after(r); }catch(e){} })();
+
+
+/* ---------- native app (iPhone / Android): read Apple Health or Health Connect directly ---------- */
+function isNativeApp(){ try{ return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }catch(e){ return false; } }
+function nativePlatform(){ try{ return window.Capacitor.getPlatform(); }catch(e){ return ''; } }
+function nativeHealthName(){ return nativePlatform() === 'ios' ? 'Apple Health' : 'Health Connect'; }
+function nativeHealthPlugin(){ try{ return window.Capacitor.Plugins.Health || null; }catch(e){ return null; } }
+const NH_KEY = () => 'mct-native-health:' + (currentUserId || '');
+const NH_TYPES = ['steps', 'restingHeartRate', 'heartRateVariability', 'sleep'];
+let _nhBusy = false;
+function localDayOfIso(iso){ const d = new Date(iso); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+async function nativeHealthRead(days){
+  const H = nativeHealthPlugin(); if(!H) throw new Error('missing');
+  const end = new Date(), start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (days - 1));
+  const range = { startDate: start.toISOString(), endDate: end.toISOString(), bucket: 'day' };
+  const out = {}; const day = ds => (out[ds] = out[ds] || { date: ds });
+  const agg = async (type, how, key) => {
+    try{ const r = await H.queryAggregated({ ...range, dataType: type, aggregation: how });
+      (r.samples || []).forEach(s => { if(typeof s.value === 'number' && isFinite(s.value) && s.value > 0) day(localDayOfIso(s.startDate))[key] = s.value; }); }catch(e){}
+  };
+  await agg('steps', 'sum', 'steps');
+  await agg('restingHeartRate', 'average', 'rhr');
+  await agg('heartRateVariability', 'average', 'hrv');
+  try{
+    const r = await H.readSamples({ dataType: 'sleep', startDate: range.startDate, endDate: range.endDate, limit: 2000 });
+    const mins = {};
+    (r.samples || []).forEach(s => {
+      if(s.sleepState === 'awake' || s.sleepState === 'inBed') return;
+      const m = typeof s.value === 'number' ? s.value : (Date.parse(s.endDate) - Date.parse(s.startDate)) / 60000;
+      if(!(m > 0)) return; const ds = localDayOfIso(s.endDate); mins[ds] = (mins[ds] || 0) + m;
+    });
+    Object.keys(mins).forEach(ds => { day(ds).sleep_hours = Math.round(mins[ds] / 60 * 10) / 10; });
+  }catch(e){}
+  return Object.values(out);
+}
+async function nativeHealthConnect(){
+  const H = nativeHealthPlugin(); if(!H){ showToast('Update the app to connect ' + nativeHealthName()); return; }
+  try{
+    const av = await H.isAvailable();
+    if(!av || !av.available){
+      if(nativePlatform() === 'android') showToast('Install Health Connect from the Play Store, then try again');
+      else showToast(nativeHealthName() + ' is not available on this device');
+      return;
+    }
+    await H.requestAuthorization({ read: NH_TYPES, write: [] });
+    storageSet(NH_KEY(), "1");
+    await nativeHealthSync(true);
+  }catch(e){ showToast('Could not connect to ' + nativeHealthName()); }
+  renderNativeHealth();
+}
+function nativeHealthOff(){ try{ localStorage.removeItem(NH_KEY()); }catch(e){} renderNativeHealth(); showToast(nativeHealthName() + ' sync turned off. You can also remove access in ' + (nativePlatform() === 'ios' ? 'the Health app' : 'Health Connect') + '.'); }
+async function nativeHealthSync(manual){
+  if(!isNativeApp() || isDemo() || !currentUserId || _nhBusy) return;
+  if(lsGet(NH_KEY(), '') !== '1') return;
+  const lastKey = NH_KEY() + ':last', last = Number(lsGet(lastKey, '0')) || 0;
+  if(!manual && Date.now() - last < 60 * 60 * 1000) return;
+  _nhBusy = true;
+  try{
+    const days = await nativeHealthRead(last ? 14 : 60);
+    const n = applyHealthDays(days);
+    storageSet(lastKey, String(Date.now()));
+    if(n){ await persist(); try{ render(); renderFitness(); }catch(e){} }
+    if(manual) showToast(n ? nativeHealthName() + ' updated · ' + n + ' day' + (n === 1 ? '' : 's') : 'Up to date');
+  }catch(e){ if(manual) showToast('Could not read ' + nativeHealthName()); }
+  finally{ _nhBusy = false; renderNativeHealth(); }
+}
+function renderNativeHealth(){
+  const el = document.getElementById('nativeHealthBox'); if(!el) return;
+  if(!isNativeApp() || isDemo() || !currentUserId){ el.innerHTML = ''; return; }
+  const name = nativeHealthName(), on = lsGet(NH_KEY(), '') === '1';
+  const last = Number(lsGet(NH_KEY() + ':last', '0')) || 0;
+  const when = last ? new Date(last).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not yet';
+  el.innerHTML = '<div class="fg-h" style="margin-top:16px;">' + name + '</div>' +
+    (on
+      ? '<div class="mrow" style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><span><b>Connected</b><br><small>Last synced ' + escapeHtml(when) + '</small></span><span style="display:flex;gap:6px;"><button class="ghost" onclick="nativeHealthSync(true)">Sync now</button><button class="ghost" onclick="nativeHealthOff()">Turn off</button></span></div>'
+      : '<div class="sub">Read steps, resting heart rate, heart rate variability and sleep straight from ' + name + (nativePlatform() === 'android' ? ', including Samsung Galaxy Watch and other watches that save to it' : ', including your Apple Watch') + '. Read-only, and it syncs each time you open the app.</div><button class="primary" style="margin-top:8px;" onclick="nativeHealthConnect()">Connect ' + name + '</button>');
+}
+{ const _rf9 = renderFitness; renderFitness = function(){ _rf9.apply(this, arguments); try{ renderNativeHealth(); }catch(e){} }; }
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') nativeHealthSync(false); });
+setTimeout(() => { try{ nativeHealthSync(false); }catch(e){} }, 4000);
