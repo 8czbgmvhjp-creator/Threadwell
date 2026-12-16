@@ -1280,3 +1280,5 @@ header.top{background:color-mix(in srgb,var(--paper) 88%,transparent)!important;
 .sum-items{display:none!important}
 #scoreCard .ceil small{display:none!important}
 #scoreCard .ceil{font-size:13px!important}
+#diseaseMeasureCard[hidden]{display:none!important}
+.mf small{width:auto!important;min-width:46px}
