@@ -645,6 +645,7 @@ function sanitizeState(s){
     log.energy = clamp(log.energy, 0, 10, 5);
     log.mood = clamp(log.mood, 0, 10, 5);
     log.sleep = clamp(log.sleep, 0, 24, 7);
+    if(log.sleepSource !== undefined && log.sleepSource !== 'device') delete log.sleepSource;
     if(!log.measures || typeof log.measures !== 'object' || Array.isArray(log.measures)) log.measures = {};
     Object.keys(log.measures).forEach(k => { const v = Number(log.measures[k]); if(!isFinite(v) || v < 0 || v > (k === 'steps' ? 200000 : 10000) || !MEASURES.some(m => m.key === k)) delete log.measures[k]; else log.measures[k] = v; });
     if(!log.symptomSeverity || typeof log.symptomSeverity !== 'object' || Array.isArray(log.symptomSeverity)) log.symptomSeverity = {};
@@ -668,7 +669,9 @@ function sanitizeState(s){
     log.flare = log.flare === true;
     { const sp = Number(log.spent); if(isFinite(sp) && sp >= 0 && sp <= 99) log.spent = Math.round(sp * 2) / 2; else delete log.spent; }
     if(['spotting','light','medium','heavy'].indexOf(log.cycle) < 0) delete log.cycle;
+    if(log.body !== undefined){ const b = {}; if(log.body && typeof log.body === 'object' && !Array.isArray(log.body)) Object.keys(log.body).forEach(k => { const v = parseInt(log.body[k], 10); if(/^[a-z_]{2,12}$/.test(k) && v >= 1 && v <= 3) b[k] = v; }); if(Object.keys(b).length) log.body = b; else delete log.body; }
   });
+  if(s.pregnancy !== undefined){ const d = s.pregnancy && s.pregnancy.due; if(typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) s.pregnancy = { due: d }; else delete s.pregnancy; }
   return s;
 }
 async function persist(retries){
@@ -848,6 +851,7 @@ function updateSleepTimes(){
   if(hrs !== null){
     log.sleep = hrs;
     log.sleepLogged = true;
+    delete log.sleepSource;
   } else if(hadTimes){
     // The times behind the old number no longer give a valid duration (cleared,
     // half-entered, or identical), so don't keep showing a stale value.
@@ -1713,7 +1717,7 @@ async function setPilot(on){
 }
 
 /* ---------- settings sections + password-protected personal info ---------- */
-const SET_PANES = ['hub','reminders','general','security','data','manage','help','dev','info','medid','study'];
+const SET_PANES = ['hub','reminders','general','security','data','manage','help','dev','info','medid','study','family'];
 async function openSettings(){
   await refreshDevToolsVisibility();
   showSetPane('hub');
@@ -1726,6 +1730,7 @@ function showSetPane(name){
   if(name === 'security'){ renderPrefLabels(); const a = document.getElementById('activityBox'); if(a) a.style.display = 'none'; }
   if(name === 'manage') renderManage();
   if(name === 'study') renderStudy();
+  if(name === 'family') renderFamily();
   if(name === 'reminders'){ renderMedGroups(); renderRemind(); }
   if(name === 'data') renderShareList();
   if(name === 'general') renderOptToggles();
@@ -2840,7 +2845,7 @@ function setToggle(id, on){ const t = document.getElementById(id); if(t){ t.clas
 
 /* ---- quick log on Home ---- */
 function quickWater(d){ const log = ensureLog(todayStr()); log.measures = log.measures || {}; log.measures.water = Math.max(0, Math.min(40, (Number(log.measures.water) || 0) + d)); scheduleAutosave(); renderQuick(); }
-function quickSleep(d){ const log = ensureLog(todayStr()); const cur = hasSleep(log) ? log.sleep : 7; log.sleep = Math.max(0, Math.min(16, cur + d)); log.sleepLogged = true; scheduleAutosave(); renderQuick(); try{ renderHomeExtras(); }catch(e){} }
+function quickSleep(d){ const log = ensureLog(todayStr()); const cur = hasSleep(log) ? log.sleep : 7; log.sleep = Math.max(0, Math.min(16, cur + d)); log.sleepLogged = true; delete log.sleepSource; scheduleAutosave(); renderQuick(); try{ renderHomeExtras(); }catch(e){} }
 function renderQuick(){
   const el = document.getElementById('homeQuick'); if(!el) return;
   const log = state.logs[todayStr()], water = (log && log.measures && Number(log.measures.water)) || 0, sl = (log && hasSleep(log)) ? log.sleep : null;
@@ -3820,7 +3825,7 @@ async function connectMyChart(base, vendor, name){
 }
 let mcSyncing = false;
 async function syncMyChart(manual){
-  if(mcSyncing || OFF.demo || !navigator.onLine) return; mcSyncing = true;
+  if(mcSyncing || OFF.demo || !navigator.onLine || !onMainProfile()) return; mcSyncing = true;
   try{
     const d = await mychartCall('sync');
     const results = Array.isArray(d.results) ? d.results : [];
@@ -4080,7 +4085,8 @@ function renderHome(){
   if(!document.getElementById('homeGreeting')) return;
   const h = new Date().getHours();
   const hello = h<12 ? 'Good morning' : h<18 ? 'Good afternoon' : 'Good evening';
-  const first = (document.getElementById('whoami').textContent || '').trim().split(' ')[0];
+  let first = (document.getElementById('whoami').textContent || '').trim().split(' ')[0];
+  try{ if(typeof onMainProfile === 'function' && !onMainProfile()) first = ''; }catch(e){}
   const today = todayStr();
   const log = state.logs[today]; const counted = gateLog(log);
   const streak = streakNow();
@@ -5098,7 +5104,7 @@ async function importWearable(ev){
     const l = state.logs[o.ds] || (state.logs[o.ds] = Object.assign(defaultLogShape(), { touched: {}, sleepLogged: false }));
     if(!l.measures) l.measures = {};
     if(o.hr !== null) l.measures.hr = o.hr; if(o.hrv !== null) l.measures.hrv = o.hrv;
-    if(o.sleep !== null){ l.sleep = o.sleep; l.sleepLogged = true; }
+    if(o.sleep !== null){ l.sleep = o.sleep; l.sleepLogged = true; l.sleepSource = 'device'; }
   });
   await persist(); render(); closeAccount(); showToast('Wearable data added');
 }
@@ -5297,7 +5303,7 @@ function applyHealthDays(days){
 }
 let _hiBusy = false, _hiLast = 0;
 async function pullHealthInbox(force){
-  if(isDemo() || _hiBusy || !navigator.onLine || !currentUserId) return;
+  if(isDemo() || _hiBusy || !navigator.onLine || !currentUserId || !onMainProfile()) return;
   if(!force && Date.now() - _hiLast < 60000) return;
   _hiBusy = true; _hiLast = Date.now();
   try{
@@ -5345,7 +5351,7 @@ async function disconnectWear(id){
   renderWear(true);
 }
 async function syncWear(manual){
-  if(isDemo() || _wearBusy || !navigator.onLine || !currentUserId) return;
+  if(isDemo() || _wearBusy || !navigator.onLine || !currentUserId || !onMainProfile()) return;
   _wearBusy = true;
   try{
     const d = await wearCall('sync');
@@ -6059,3 +6065,223 @@ function saveRecRead(){
   const pend = changes.filter(c => c.pending).length;
   showToast('Saved ✓ ' + nl.length + ' lab result' + (nl.length === 1 ? '' : 's') + (pend ? ' · ' + pend + ' dose change' + (pend === 1 ? '' : 's') + ' to review' : ''));
 }
+
+
+/* ---------- Pain body map ---------- */
+const BODY = [
+  ['head', 'Head', 50, 7], ['neck', 'Neck', 50, 15], ['sh_r', 'Right shoulder', 33, 21, 1], ['sh_l', 'Left shoulder', 67, 21, 1],
+  ['chest', 'Chest', 50, 27, 0, 'front'], ['upback', 'Upper back', 50, 27, 0, 'back'], ['el_r', 'Right elbow', 24, 37, 1], ['el_l', 'Left elbow', 76, 37, 1],
+  ['belly', 'Belly', 50, 40, 0, 'front'], ['lowback', 'Lower back', 50, 40, 0, 'back'], ['hand_r', 'Right wrist and hand', 17, 50, 1], ['hand_l', 'Left wrist and hand', 83, 50, 1],
+  ['hip_r', 'Right hip', 40, 51, 1], ['hip_l', 'Left hip', 60, 51, 1], ['knee_r', 'Right knee', 42, 71, 1], ['knee_l', 'Left knee', 58, 71, 1], ['foot_r', 'Right ankle and foot', 42, 92, 1], ['foot_l', 'Left ankle and foot', 58, 92, 1]
+];
+const BODY_LV = ['', 'mild', 'moderate', 'severe'];
+let bodySide = 'front';
+function bodyLabel(id){ const b = BODY.find(x => x[0] === id); return b ? b[1] : id; }
+function bodySpots(side){ return BODY.filter(b => !b[5] || b[5] === side).map(b => { const x = (b[4] && side === 'back') ? 100 - b[2] : b[2]; return { id: b[0], label: b[1], x, y: b[3] }; }); }
+const BODY_SVG = '<svg class="bm-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><circle cx="50" cy="7" r="5.5"/><rect x="47" y="12" width="6" height="5" rx="2"/><rect x="36" y="17" width="28" height="33" rx="8"/><path d="M37 20 L22 37 L16 51" /><path d="M63 20 L78 37 L84 51"/><path d="M44 49 L42 71 L42 93"/><path d="M56 49 L58 71 L58 93"/></svg>';
+function setBodySide(s){ bodySide = s; const f = document.getElementById('bmFront'), b = document.getElementById('bmBack'); if(f){ f.classList.toggle('on', s === 'front'); f.setAttribute('aria-pressed', s === 'front'); } if(b){ b.classList.toggle('on', s === 'back'); b.setAttribute('aria-pressed', s === 'back'); } renderBodyMap(); }
+function renderBodyMap(){
+  const el = document.getElementById('bodyMap'); if(!el) return;
+  const cur = (state.logs[viewingDate] || {}).body || {};
+  el.innerHTML = '<div class="bm">' + BODY_SVG + bodySpots(bodySide).map(s => { const v = cur[s.id] || 0; return '<button class="bm-dot lv' + v + '" style="left:' + s.x + '%;top:' + s.y + '%" onclick="tapBody(\'' + s.id + '\')" aria-label="' + escapeHtml(s.label) + (v ? ', ' + BODY_LV[v] : ', no pain') + '"><span aria-hidden="true">' + (v || '') + '</span></button>'; }).join('') + '</div>'
+    + '<div class="bm-list">' + (Object.keys(cur).length ? Object.keys(cur).map(k => escapeHtml(bodyLabel(k)) + ' <b>' + BODY_LV[cur[k]] + '</b>').join(' · ') : 'Nothing marked ' + (viewingDate === todayStr() ? 'today' : 'this day') + '.') + '</div>';
+}
+function tapBody(id){
+  const log = ensureLog(viewingDate); if(!log.body || typeof log.body !== 'object') log.body = {};
+  const v = ((log.body[id] || 0) + 1) % 4; if(v) log.body[id] = v; else delete log.body[id];
+  if(!Object.keys(log.body).length) delete log.body;
+  scheduleAutosave(); renderBodyMap();
+  const btn = [...document.querySelectorAll('#bodyMap .bm-dot')].find(b => (b.getAttribute('onclick') || '').indexOf("'" + id + "'") >= 0); if(btn) btn.focus();
+}
+function bodyStats(days){
+  const t = todayStr(), cnt = {}, sum = {}; let n = 0;
+  for(let i = 0; i < days; i++){ const l = state.logs[addDays(t, -i)]; if(!l) continue; if(l.body){ n++; Object.keys(l.body).forEach(k => { cnt[k] = (cnt[k] || 0) + 1; sum[k] = (sum[k] || 0) + l.body[k]; }); } }
+  return { n, list: Object.keys(cnt).map(k => ({ id: k, label: bodyLabel(k), days: cnt[k], avg: sum[k] / cnt[k] })).sort((a, b) => b.days - a.days || b.avg - a.avg) };
+}
+function renderBodyHeat(){
+  const el = document.getElementById('bodyHeat'); if(!el) return;
+  const st = bodyStats(trendRange);
+  if(!st.list.length){ el.innerHTML = '<div class="neutral">Mark where it hurts on the Check in screen. The spots that bother you most will show up here.</div>'; return; }
+  const max = st.list[0].days, by = {}; st.list.forEach(x => by[x.id] = x);
+  const map = side => '<div class="bm bm-small"><div class="bm-cap">' + (side === 'front' ? 'Front' : 'Back') + '</div>' + BODY_SVG + bodySpots(side).map(s => { const x = by[s.id]; if(!x) return ''; const r = 0.35 + 0.65 * (x.days / max); return '<span class="bm-heat" style="left:' + s.x + '%;top:' + s.y + '%;transform:translate(-50%,-50%) scale(' + r.toFixed(2) + ')" title="' + escapeHtml(s.label) + '"></span>'; }).join('') + '</div>';
+  el.innerHTML = '<div class="bm-pair">' + map('front') + map('back') + '</div><div class="sub" style="margin-top:8px;">Last ' + trendRange + ' days. Bigger circles mean more days.</div>'
+    + st.list.slice(0, 6).map(x => '<div class="mrow"><b>' + escapeHtml(x.label) + '</b> <span>' + x.days + ' day' + (x.days === 1 ? '' : 's') + ' · mostly ' + BODY_LV[Math.max(1, Math.min(3, Math.round(x.avg)))] + '</span></div>').join('');
+}
+
+/* ---------- Symptoms that show up together ---------- */
+function coocPairs(days){
+  const t = todayStr(), sets = [];
+  for(let i = 0; i < days; i++){ const l = gateLog(state.logs[addDays(t, -i)]); if(!l) continue; const s = new Set(); Object.values(l.symptomsByCondition || {}).forEach(a => (a || []).forEach(x => s.add(x))); sets.push(s); }
+  const N = sets.length, one = {}, two = {};
+  sets.forEach(s => { const a = [...s].sort(); a.forEach(x => one[x] = (one[x] || 0) + 1); for(let i = 0; i < a.length; i++) for(let j = i + 1; j < a.length; j++){ const k = a[i] + '\u0001' + a[j]; two[k] = (two[k] || 0) + 1; } });
+  return { N, list: Object.keys(two).map(k => { const [x, y] = k.split('\u0001'), both = two[k]; const lift = N ? (both / N) / ((one[x] / N) * (one[y] / N)) : 0; return { x, y, both, ox: one[x], oy: one[y], lift }; })
+    .filter(p => p.both >= 3 && p.lift >= 1.2).sort((p, q) => q.both - p.both || q.lift - p.lift) };
+}
+function renderCooc(){
+  const el = document.getElementById('coocBox'); if(!el) return;
+  const r = coocPairs(Math.max(trendRange, 30));
+  if(!r.list.length){ el.innerHTML = '<div class="neutral">Once you have logged symptoms on a few days, symptoms that tend to come together will show up here.</div>'; return; }
+  el.innerHTML = r.list.slice(0, 5).map(p => { const a = p.ox <= p.oy ? p : { x: p.y, y: p.x, ox: p.oy }; return '<div class="flag"><b>' + escapeHtml(a.x) + '</b> and <b>' + escapeHtml(a.y) + '</b>: together on ' + p.both + ' of the ' + a.ox + ' days with ' + escapeHtml(a.x) + '.</div>'; }).join('')
+    + '<p class="learn-note">Symptoms that travel together can be worth mentioning to your doctor. This is a pattern in your entries, not a diagnosis.</p>';
+}
+
+/* ---------- Emergency card QR code (works offline: the text is inside the code, no link) ---------- */
+function medQrText(){
+  const m = state.medicalId || {}, L = ['MEDICAL ID'];
+  if(m.name) L.push('Name: ' + m.name); if(m.bloodType) L.push('Blood type: ' + m.bloodType); if(m.allergies) L.push('Allergies: ' + m.allergies);
+  if(state.conditions.length) L.push('Conditions: ' + state.conditions.map(c => c.name).join(', '));
+  if(state.meds.length) L.push('Medicines: ' + state.meds.map(x => x.name + (x.dose ? ' ' + x.dose : '')).join(', '));
+  if(m.contactName || m.contactPhone) L.push('Emergency contact: ' + [m.contactName, m.contactPhone].filter(Boolean).join(' '));
+  if(m.notes) L.push('Notes: ' + m.notes);
+  return L.join('\n').slice(0, 900);
+}
+async function toggleMedQr(){
+  const box = document.getElementById('midQr'), btn = document.getElementById('midQrBtn'); if(!box) return;
+  if(!box.hidden){ box.hidden = true; box.innerHTML = ''; btn.textContent = 'Show QR code'; return; }
+  try{ if(!window.qrcode) await loadScript('vendor/qrcode.js'); }catch(e){ showToast('Could not make the QR code'); return; }
+  const q = window.qrcode(0, 'M'); window.qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s)); q.addData(medQrText(), 'Byte'); q.make();
+  box.innerHTML = '<div class="mid-qr">' + q.createSvgTag({ cellSize: 4, margin: 3, scalable: true, alt: 'QR code with this Medical ID' }) + '</div><div class="sub" style="text-align:center;">Any phone camera can read it, even without internet. It shows the same details as this screen.</div>';
+  box.hidden = false; btn.textContent = 'Hide QR code';
+}
+
+/* ---------- Cycle: fertile-window estimate and pregnancy mode ---------- */
+function pregWeek(due){ const days = 280 - Math.round((parseDate(due) - parseDate(todayStr())) / 864e5); return { w: Math.floor(days / 7), d: days % 7, days }; }
+function startPregnancy(){
+  const v = prompt('Due date (YYYY-MM-DD). Your doctor or midwife can tell you this.', addDays(todayStr(), 200)); if(!v) return;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v.trim()) || Math.abs(parseDate(v.trim()) - parseDate(todayStr())) > 300 * 864e5){ showToast('Please enter a date like 2027-06-30'); return; }
+  state.pregnancy = { due: v.trim() }; scheduleAutosave(); renderCycle();
+}
+function endPregnancy(){ delete state.pregnancy; scheduleAutosave(); renderCycle(); }
+{ const _rc = renderCycle; renderCycle = function(){
+  _rc.apply(this, arguments);
+  const el = document.getElementById('cycleCard'); if(!el || el.style.display === 'none') return;
+  const p = state.pregnancy;
+  if(p && p.due){
+    const w = pregWeek(p.due), due = parseDate(p.due).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+    el.innerHTML = '<h2>Pregnancy</h2><div class="fx-big"><b>' + (w.days < 0 ? '0' : w.w) + '</b><span>week' + (w.w === 1 ? '' : 's') + (w.d > 0 && w.days >= 0 ? ' and ' + w.d + ' day' + (w.d === 1 ? '' : 's') : '') + '</span></div>'
+      + '<div class="sub">Due date ' + escapeHtml(due) + '. Keep logging symptoms and medicines as usual, and check every medicine with your doctor or pharmacist during pregnancy.</div>'
+      + '<button class="ghost" style="margin-top:10px;" onclick="endPregnancy()">End pregnancy tracking</button>';
+    return;
+  }
+  const flow = d => { const c = (state.logs[d] || {}).cycle; return c === 'light' || c === 'medium' || c === 'heavy'; };
+  const starts = Object.keys(state.logs).sort().filter(d => flow(d) && !flow(addDays(d, -1))), gaps = [];
+  for(let i = 1; i < starts.length; i++){ const g = Math.round((parseDate(starts[i]) - parseDate(starts[i - 1])) / 864e5); if(g >= 21 && g <= 45) gaps.push(g); }
+  let extra = '';
+  if(starts.length && gaps.length >= 2){
+    const avg = Math.round(gaps.reduce((x, y) => x + y, 0) / gaps.length), next = addDays(starts[starts.length - 1], avg), ov = addDays(next, -14);
+    const fmt = d => parseDate(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    extra = '<div class="sub" style="margin-top:8px;">Estimated fertile days: <b>' + fmt(addDays(ov, -5)) + ' – ' + fmt(addDays(ov, 1)) + '</b>. This is a rough calendar estimate and <b>not birth control</b>; cycles vary.</div>';
+  }
+  el.insertAdjacentHTML('beforeend', extra + '<button class="ghost" style="margin-top:10px;" onclick="startPregnancy()">I\'m pregnant</button>');
+}; }
+
+{ const _rle2 = renderLogExtras; renderLogExtras = function(){ _rle2.apply(this, arguments); try{ renderBodyMap(); }catch(e){} }; }
+{ const _rti2 = renderTriggerInsights; renderTriggerInsights = function(){ _rti2.apply(this, arguments); try{ renderBodyHeat(); renderCooc(); }catch(e){} }; }
+{ const _rr2 = renderReport; renderReport = function(){ _rr2.apply(this, arguments); try{ const b = document.getElementById('reportBody'), st = bodyStats(trendRange); if(b && st.list.length && !b.querySelector('.body-blk')){ const w = document.createElement('div'); w.className = 'body-blk'; w.innerHTML = '<div class="report-block"><h3>Where it hurt</h3><p>' + st.list.slice(0, 6).map(x => escapeHtml(x.label) + ' (' + x.days + ' day' + (x.days === 1 ? '' : 's') + ', mostly ' + BODY_LV[Math.max(1, Math.min(3, Math.round(x.avg)))] + ')').join(', ') + '.</p></div>'; const worth = [...b.querySelectorAll('.report-block h3')].find(x => /Worth discussing/.test(x.textContent)); if(worth) worth.parentNode.before(w); else b.appendChild(w); } }catch(e){} }; }
+
+
+/* ---------- Ask AI about your own data (opt-in; a summary is built on the device) ---------- */
+function dataSummary(days){
+  const t = todayStr(), L = [];
+  L.push('Today: ' + t + '. Conditions: ' + (state.conditions.map(c => c.name).join(', ') || 'none') + '.');
+  if(state.meds.length) L.push('Medicines now: ' + state.meds.map(m => m.name + (m.dose ? ' ' + m.dose : '') + ' (' + m.time + ')').join('; ') + '.');
+  const ch = []; (state.visitNotes || []).forEach(n => (n.changes || []).filter(c => c.applied && !c.undone).forEach(c => ch.push(n.date + ' ' + c.medName + (c.from ? ' ' + c.from + ' -> ' : ' ') + c.to)));
+  (state.events || []).forEach(e => ch.push(e.date + ' event: ' + e.label));
+  if(ch.length) L.push('Changes and events: ' + ch.sort().slice(-20).join('; ') + '.');
+  const labs = ((state.records || {}).labs || []).slice().sort((a, b) => a.date.localeCompare(b.date)).slice(-25);
+  if(labs.length) L.push('Lab results: ' + labs.map(l => l.date + ' ' + l.name + ' ' + l.value + (l.unit ? ' ' + l.unit : '') + (l.flag ? ' (' + l.flag + ')' : '')).join('; ') + '.');
+  L.push('Daily entries (pain, energy, mood 0-10; sleep hours):');
+  for(let i = days - 1; i >= 0; i--){
+    const ds = addDays(t, -i), l = gateLog(state.logs[ds]); if(!l) continue;
+    const syms = []; Object.values(l.symptomsByCondition || {}).forEach(a => (a || []).forEach(x => syms.push(x)));
+    const meds = (l.medsOn || []).map(id => (state.meds.find(m => m.id === id) || {}).name).filter(Boolean);
+    const parts = [ds, 'pain ' + l.pain, 'energy ' + l.energy, 'mood ' + l.mood];
+    if(hasSleep(l) && l.sleepSource !== 'device') parts.push('sleep ' + l.sleep);   // watch and wearable data is never sent to AI
+    if(syms.length) parts.push('symptoms ' + syms.join('/'));
+    if((l.triggers || []).length) parts.push('triggers ' + l.triggers.join('/'));
+    if((l.foods || []).length) parts.push('ate ' + l.foods.join('/'));
+    if(l.body) parts.push('hurt ' + Object.keys(l.body).map(bodyLabel).join('/'));
+    if(meds.length) parts.push('took ' + meds.join('/'));
+    if(l.measures){ ['pga', 'stiff'].forEach(k => { if(l.measures[k] != null) parts.push(k + ' ' + l.measures[k]); }); }
+    L.push(parts.join(', '));
+  }
+  return L.join('\n').slice(-9500);
+}
+async function askMyData(){
+  const inp = document.getElementById('askDataIn'), out = document.getElementById('askDataOut'); if(!inp || !out) return;
+  const q = inp.value.trim(); if(q.length < 3){ inp.focus(); return; }
+  const say = (t, busy) => { out.innerHTML = '<div class="sub" style="margin-top:10px;">' + (busy ? '<span class="spin"></span> ' : '') + escapeHtml(t) + '</div>'; };
+  const demo = typeof OFF !== 'undefined' && OFF.demo;
+  if(!demo && !currentUserId){ say('Sign in to ask about your data.'); return; }
+  if(!Object.keys(state.logs).length){ say('Log a few days first, then ask.'); return; }
+  if(!demo && lsGet('mct-askdata-ok', '0') !== '1'){
+    const ok = await confirmDialog('To answer, a summary of your last 60 days (scores, symptoms, foods, where it hurt, medicines and doses, lab results and events, but not your name, notes or watch data) is sent to our AI service, Cloudflare Workers AI, for this one question. We do not keep it. Answers are patterns, not medical advice. Continue?');
+    if(!ok) return; storageSet('mct-askdata-ok', '1');
+  }
+  if(demo){ out.innerHTML = '<div class="ask-ans">In this demo: your pain averaged about 1.8 points higher on days after dairy, and it eased in the last 4 weeks, when you logged vegetables more often. There are only a few weeks of data, so this is an early pattern.<br><br><i>Patterns in your data, not medical advice.</i></div>'; return; }
+  say('Looking through your entries…', true);
+  try{
+    const { data, error } = await supabaseClient.functions.invoke('ask-data', { body: { question: q, summary: dataSummary(60) } });
+    if(error || !data){ say('Could not reach the assistant. Check your connection and try again.'); return; }
+    if(data.error === 'not_configured'){ say('This is not set up yet.'); return; }
+    if(data.limit){ say('You have reached today\'s limit for AI requests. Try again tomorrow.'); return; }
+    if(!data.reply){ say('Something went wrong. Try again.'); return; }
+    out.innerHTML = '<div class="ask-ans">' + escapeHtml(data.reply).replace(/\n/g, '<br>') + '</div>';
+  }catch(e){ say('Something went wrong. Try again.'); }
+}
+
+
+/* ---------- Family profiles: other people's tracking lives in state._fam.store; the open profile is the top-level state ---------- */
+function famObj(){ return state._fam || null; }
+function onMainProfile(){ const f = famObj(); return !f || f.active === 'me'; }
+function sanitizeFam(f){
+  if(!f || typeof f !== 'object') return undefined;
+  const okId = id => id === 'me' || /^p_[a-z0-9]{6,20}$/.test(id);
+  const list = (Array.isArray(f.list) ? f.list : []).filter(p => p && okId(p.id)).slice(0, 7).map(p => ({ id: p.id, name: String(p.name || (p.id === 'me' ? 'Me' : 'Profile')).slice(0, 40) }));
+  if(!list.some(p => p.id === 'me')) list.unshift({ id: 'me', name: 'Me' });
+  const active = list.some(p => p.id === f.active) ? f.active : 'me';
+  const store = {}; Object.keys(f.store || {}).forEach(k => { if(k !== active && list.some(p => p.id === k) && f.store[k] && typeof f.store[k] === 'object'){ const sub = Object.assign({}, f.store[k]); delete sub._fam; store[k] = _sanitizeStateBase(sub); } });
+  return list.length > 1 ? { list, active, store } : undefined;
+}
+const _sanitizeStateBase = sanitizeState;
+sanitizeState = function(s){ const fam = s && s._fam; if(s) delete s._fam; const out = _sanitizeStateBase(s); const f = sanitizeFam(fam); if(f) out._fam = f; else delete out._fam; return out; };
+function profName(){ const f = famObj(); if(!f) return 'Me'; const p = f.list.find(x => x.id === f.active); return p ? p.name : 'Me'; }
+function renderProfBanner(){
+  const b = document.getElementById('profBanner'); if(!b) return;
+  if(onMainProfile()){ b.hidden = true; b.innerHTML = ''; return; }
+  b.hidden = false; b.innerHTML = 'Tracking for <b>' + escapeHtml(profName()) + '</b> · <button onclick="switchProfile(\'me\')">Back to me</button>';
+}
+function renderFamily(){
+  const el = document.getElementById('famList'); if(!el) return; const f = famObj();
+  const list = f ? f.list : [{ id: 'me', name: 'Me' }], active = f ? f.active : 'me';
+  el.innerHTML = list.map(p => '<div class="mrow fam-row"><span><b>' + escapeHtml(p.name) + '</b>' + (p.id === 'me' ? ' <small>(you)</small>' : '') + (p.id === active ? ' <small class="fam-on">open now</small>' : '') + '</span><span>' + (p.id === active ? '' : '<button class="ghost" onclick="switchProfile(\'' + p.id + '\')">Open</button> ') + (p.id === 'me' ? '' : '<button class="ghost" onclick="renameFamily(\'' + p.id + '\')">Rename</button> <button class="ghost" onclick="removeFamily(\'' + p.id + '\')">Remove</button>') + '</span></div>').join('');
+}
+function addFamily(){
+  const inp = document.getElementById('famName'), name = (inp && inp.value || '').trim(); if(!name){ if(inp) inp.focus(); return; }
+  if(!state._fam) state._fam = { list: [{ id: 'me', name: 'Me' }], active: 'me', store: {} };
+  if(state._fam.list.length >= 7){ showToast('Up to 6 extra profiles'); return; }
+  const id = 'p_' + Math.random().toString(36).slice(2, 10);
+  state._fam.list.push({ id, name: name.slice(0, 40) }); state._fam.store[id] = emptyState(); inp.value = '';
+  scheduleAutosave(); renderFamily(); showToast('Added ' + name + '. Tap Open to start tracking for them.');
+}
+function renameFamily(id){ const f = famObj(); const p = f && f.list.find(x => x.id === id); if(!p) return; const v = prompt('New name', p.name); if(!v || !v.trim()) return; p.name = v.trim().slice(0, 40); scheduleAutosave(); renderFamily(); renderProfBanner(); }
+async function removeFamily(id){
+  const f = famObj(); const p = f && f.list.find(x => x.id === id); if(!p || id === 'me') return;
+  if(!(await confirmDialog('Remove ' + p.name + '? All of their check-ins, medicines and notes will be deleted. This cannot be undone.', true))) return;
+  if(f.active === id) switchProfile('me');
+  const g = famObj(); g.list = g.list.filter(x => x.id !== id); delete g.store[id];
+  if(g.list.length <= 1) delete state._fam;
+  scheduleAutosave(); renderFamily(); showToast('Removed');
+}
+function switchProfile(id){
+  const f = famObj(); if(!f || f.active === id || !f.list.some(p => p.id === id)) return;
+  const cur = {}; Object.keys(state).forEach(k => { if(k !== '_fam') cur[k] = state[k]; });
+  f.store[f.active] = cur;
+  const next = f.store[id] || emptyState(); delete f.store[id];
+  f.active = id; state = sanitizeState(Object.assign({}, next, { _fam: f }));
+  viewingDate = todayStr(); try{ recRead = null; }catch(e){}
+  scheduleAutosave(); render(); renderProfBanner(); try{ renderFamily(); }catch(e){}
+  showToast(id === 'me' ? 'Back to your profile' : 'Now tracking for ' + profName());
+  if(id !== 'me' && !state.conditions.length){ try{ closeAccount(); }catch(e){} openOnboarding(); }
+}
+{ const _rnd = render; render = function(){ _rnd.apply(this, arguments); try{ renderProfBanner(); }catch(e){} }; }

@@ -1289,3 +1289,23 @@ header.top{background:color-mix(in srgb,var(--paper) 88%,transparent)!important;
 .ra-sec{margin-top:12px}.ra-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line-soft);font-size:15px;cursor:pointer}.ra-row input{margin-top:3px;width:20px;height:20px;flex:none}
 .ra-flag{color:var(--berry);font-weight:600}
 @media (max-width:420px){.ra-meta{grid-template-columns:1fr}}
+
+/* body map */
+.bm-tabs{display:flex;gap:6px;margin:8px 0}
+.bm{position:relative;width:min(260px,80%);aspect-ratio:1/1.6;margin:6px auto 0}
+.bm-svg{position:absolute;inset:0;width:100%;height:100%;fill:var(--line);stroke:var(--line);stroke-width:5;stroke-linecap:round;opacity:.9}
+.bm-svg path{fill:none}
+.bm-dot{position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;border:2px solid var(--ink-faint);background:var(--paper-raised);color:var(--ink);font:600 14px/1 inherit;display:grid;place-items:center;cursor:pointer;padding:0}
+.bm-dot.lv1{background:#F2C14E;border-color:#B88A1B;color:#3A2A00}.bm-dot.lv2{background:#EE8A3C;border-color:#A8561A;color:#2B1400}.bm-dot.lv3{background:#D7263D;border-color:#8E1526;color:#fff}
+.bm-list{margin-top:8px;font-size:14px;color:var(--ink-soft);text-align:center}
+.bm-pair{display:flex;gap:10px;justify-content:center}.bm-small{width:46%;margin:0}.bm-cap{position:absolute;top:-2px;left:0;font-size:12px;color:var(--ink-faint)}
+.bm-heat{position:absolute;width:34px;height:34px;border-radius:50%;background:rgba(215,38,61,.7);pointer-events:none}
+.mid-qr{background:#fff;border-radius:12px;padding:10px;margin:10px auto 6px;max-width:240px}.mid-qr svg{width:100%;height:auto;display:block}
+.ask-ans{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--juniper-light);color:var(--ink);font-size:15px;line-height:1.55}
+
+#profBanner{position:sticky;top:0;z-index:60;background:var(--juniper);color:var(--paper);text-align:center;font-size:14px;padding:8px 12px}
+#profBanner button{background:none;border:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer;min-height:32px}
+.fam-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.fam-row span:last-child{display:flex;gap:6px;flex-wrap:wrap}.fam-on{color:var(--juniper)}
+body.demo #profBanner{top:28px;margin-top:28px}
+body.demo #profBanner:not([hidden]) + header.top{margin-top:0}
+.fam-row{padding:10px 0;border-bottom:1px solid var(--line,rgba(127,127,127,.2))}.fam-row span:last-child button{width:auto;min-width:72px;padding:8px 12px;margin:0}
