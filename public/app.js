@@ -18,7 +18,7 @@ async function checkSupabaseConnectivity(){
 function storageGet(key){ try{ return localStorage.getItem(key); }catch(e){ return null; } }
 function storageSet(key, val){ try{ localStorage.setItem(key, val); }catch(e){} }
 function initTheme(){
-  const pref = storageGet('threadwell-theme') || 'dark';
+  const pref = storageGet('threadwell-theme') || ((window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
   applyTheme(pref);
 }
 function applyTheme(pref){
@@ -1125,20 +1125,32 @@ function renderStatStrip(){
   el.innerHTML = `<div class="stat ${avgPain>=6?'warn':''}"><div class="num">${avgPain}</div><div class="lbl">avg pain (14d)</div></div><div class="stat"><div class="num">${streak}</div><div class="lbl">day streak</div></div><div class="stat"><div class="num">${dosesScheduled ? adherence+'%' : '—'}</div><div class="lbl">med adherence</div></div>`;
 }
 
+function dayScore(log){
+  if(!log) return null;
+  const on = k => log.touched === undefined || (log.touched && log.touched[k]);
+  const parts = [];
+  if(on('pain')) parts.push(10 - (+log.pain || 0)); if(on('energy')) parts.push(+log.energy || 0); if(on('mood')) parts.push(+log.mood || 0);
+  return parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : null;
+}
+function dayBand(sc){ return sc === null ? 'e' : sc >= 6.5 ? 'g' : sc >= 4 ? 'm' : 'f'; }
 function renderRibbon(){
-  const el = document.getElementById('ribbon');
-  const days = lastNDays(14);
-  const ms = [['pain','Pain'],['energy','Energy'],['mood','Mood']];
-  el.innerHTML = days.map(({ds,log,d}) => {
-    const bars = ms.map(([k,label]) => {
-      const ok = !!(log && (log.touched === undefined || log.touched[k]));
-      const v = ok ? (log[k]||0) : 0;
-      return '<div class="bar ' + k + '" data-logged="' + (ok?1:0) + '" style="height:' + (ok ? Math.round(5 + v*3.6) : 4) + 'px"></div>';
-    }).join('');
-    const parts = ms.filter(([k]) => log && (log.touched === undefined || log.touched[k])).map(([k,label]) => label.toLowerCase() + ' ' + log[k]);
-    const tip = parts.length ? dateLabel(d) + ' · ' + parts.join(' · ') : dateLabel(d) + ' · no log';
-    return '<div class="col ' + (ds===viewingDate?'viewing':'') + '" onclick="jumpToDay(\'' + ds + '\')"><div class="mark grp"><span class="tip">' + tip + '</span>' + bars + '</div><span class="wd">' + WD[d.getDay()] + '</span></div>';
+  const el = document.getElementById('ribbon'); if(!el) return;
+  const days = lastNDays(14), today = todayStr(), count = { g: 0, m: 0, f: 0 };
+  const word = { g: 'good day', m: 'mixed day', f: 'flare', e: 'nothing logged' };
+  el.innerHTML = days.map(({ds,log,d}, n) => {
+    const sc = dayScore(log), band = dayBand(sc); if(band !== 'e') count[band]++;
+    const parts = log && sc !== null ? ['pain','energy','mood'].filter(k => log.touched === undefined || log.touched[k]).map(k => k + ' ' + log[k]) : [];
+    const tip = dateLabel(d) + ': ' + word[band] + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+    const h = sc === null ? 0 : Math.round(22 + sc * 7.8);
+    return '<button type="button" class="col ' + (ds === viewingDate ? 'viewing ' : '') + (ds === today ? 'today' : '') + '" onclick="jumpToDay(\'' + ds + '\')" aria-label="' + escapeHtml(tip) + '" title="' + escapeHtml(tip) + '">'
+      + '<span class="day ' + band + '">' + (sc === null ? '' : '<i style="height:' + h + '%;--n:' + n + '"></i>') + '</span><span class="wd" aria-hidden="true">' + WD[d.getDay()].slice(0, 1) + '</span></button>';
   }).join('');
+  const f = document.getElementById('ribbonFoot');
+  if(f){
+    const tot = count.g + count.m + count.f;
+    f.innerHTML = !tot ? 'Check in and each day fills in with a colour: green for good, amber for mixed, red for a flare.'
+      : '<b>' + count.g + ' good</b>, ' + count.m + ' mixed and ' + count.f + ' flare day' + (count.f === 1 ? '' : 's') + ' in the last two weeks. Tap a day to see it.';
+  }
 }
 function jumpToDay(ds){ viewingDate = ds; renderLogView(); renderRibbon(); switchView('log'); }
 
@@ -3304,10 +3316,10 @@ function applyAccent(){
     const st = document.documentElement.style;
     const c = ACCENTS[k][mode];
     ['--juniper','--juniper-deep','--juniper-light'].forEach((v,i) => { if(c) st.setProperty(v, c[i]); else st.removeProperty(v); });
-    const base = c ? c[0] : (mode === 'light' ? '#D91E2E' : '#FF5C66');
+    const base = c ? c[0] : (mode === 'light' ? '#2A3FD1' : '#93A1FF');
     const ch = [1,3,5].map(i => parseInt(base.substr(i,2),16)/255).map(x => x <= 0.03928 ? x/12.92 : Math.pow((x+0.055)/1.055, 2.4));
     const lum = 0.2126*ch[0] + 0.7152*ch[1] + 0.0722*ch[2];
-    st.setProperty('--on-accent', 1.05/(lum+0.05) >= 4.5 ? '#fff' : '#0D1430');
+    st.setProperty('--on-accent', 1.05/(lum+0.05) >= 4.5 ? '#fff' : '#0E1030');
     renderAccentPicker();
   }catch(e){}
 }
@@ -3323,7 +3335,7 @@ function renderAccentPicker(){
   const mode = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
   el.innerHTML = Object.keys(ACCENTS).map(k => {
     const a = ACCENTS[k];
-    const col = a[mode] ? a[mode][0] : (mode === 'light' ? '#D91E2E' : '#FF5C66');
+    const col = a[mode] ? a[mode][0] : (mode === 'light' ? '#2A3FD1' : '#93A1FF');
     return `<button class="swatch ${cur===k?'on':''}" onclick="setAccent('${k}')" aria-label="${a.label} accent color"><i style="background:${col}">${cur===k?'✓':''}</i>${a.label}</button>`;
   }).join('');
 }
@@ -3340,7 +3352,7 @@ function labelInputs(){
 }
 /* ---------- font choice ---------- */
 const FONTS = {
-  default:  {label:'Default', stack:'', preview:"'IBM Plex Sans',-apple-system,'Segoe UI',sans-serif"},
+  default:  {label:'Default', stack:'', preview:"'Atkinson Hyperlegible Next',-apple-system,'Segoe UI',sans-serif"},
   clean:    {label:'Clean sans-serif', stack:"-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"},
   serif:    {label:'Classic serif', stack:"Georgia,'Iowan Old Style','Palatino Linotype',serif"},
   rounded:  {label:'Rounded', stack:"ui-rounded,'SF Pro Rounded','Arial Rounded MT Bold','Varela Round',Nunito,sans-serif"},
@@ -5528,7 +5540,7 @@ function celebrate(n){
   else if(n <= 1){ e = '🙌'; t = 'Nice, you checked in!'; sub = 'Your streak starts at 1. Come back tomorrow.'; }
   else { e = '🔥'; t = 'Great job! ' + n + '-day streak'; sub = 'You updated your streak today. Keep it going.'; }
   const d = document.createElement('div'); d.className = 'celebrate'; d.setAttribute('role', 'status');
-  const cols = ['#FF5C66', '#4C6BC4', '#F5C86A', '#E8EEF7', '#D91E2E', '#8FB0FF'];
+  const cols = ['#2A3FD1', '#93A1FF', '#46B897', '#E9AA3E', '#EB6460', '#FFC46B'];
   let h = ''; for(let i = 0; i < 28; i++) h += '<i class="cf" style="left:' + Math.round(Math.random() * 100) + '%;background:' + cols[i % cols.length] + ';animation-duration:' + (1.8 + Math.random() * 1.6).toFixed(2) + 's;animation-delay:' + (Math.random() * 0.5).toFixed(2) + 's"></i>';
   d.innerHTML = h + '<div class="cel-card" onclick="this.parentNode.remove()"><div class="cel-emoji">' + e + '</div><b>' + t + '</b><span>' + sub + '</span></div>';
   document.body.appendChild(d); setTimeout(() => { if(d.parentNode) d.remove(); }, 4200);
@@ -5750,7 +5762,7 @@ function buildDemoState(){
 async function enterDemo(){
   currentUserId = 'demo'; currentUser = 'Demo'; document.body.classList.add('demo');
   await completeLogin('Demo');
-  const b = document.createElement('div'); b.id = 'demoBanner'; b.innerHTML = 'Demo mode · sample data, nothing is saved · ' + (window.__demoKind === 'autoimmune' ? '<a href="' + location.pathname + '?demo=1">Migraine demo</a>' : '<a href="' + location.pathname + '?demo=autoimmune">Autoimmune demo</a>') + ' · <a href="' + location.pathname + '">Exit demo</a>'; document.body.appendChild(b);
+  const b = document.createElement('div'); b.id = 'demoBanner'; b.innerHTML = 'Demo mode · sample data, nothing is saved · ' + (window.__demoKind === 'autoimmune' ? '<a href="' + location.pathname + '?demo=1">Migraine demo</a>' : '<a href="' + location.pathname + '?demo=autoimmune">Autoimmune demo</a>') + ' · <a href="' + location.pathname + '">Exit demo</a>'; document.body.prepend(b);
 }
 
 /* ----- startup (works with no connection) ----- */
