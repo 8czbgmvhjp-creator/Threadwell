@@ -176,6 +176,8 @@ async function submitAuthInner(){
     if(!passwordStrengthOk(password)) missing.push('a stronger password (8+ characters, 1 uppercase letter, 1 number, 1 special character)');
     if(!fields.fullName) missing.push('full legal name');
     if(!fields.dob) missing.push('date of birth');
+    else { const b = new Date(fields.dob + 'T00:00:00'), t = new Date(); let age = t.getFullYear() - b.getFullYear(); if(t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate())) age--;
+      if(!(age >= 18 && age < 120)){ errEl.textContent = age < 18 ? 'Beyond Today is for adults 18 and older.' : 'Please check your date of birth.'; return; } }
     if(!fields.gender) missing.push('gender/sex');
     if(!fields.emergencyName || !fields.emergencyPhone) missing.push('emergency contact');
     if(!fields.hipaa) missing.push('privacy notice acknowledgment');
@@ -628,7 +630,7 @@ function sanitizeState(s){
   s.visitNotes = (Array.isArray(s.visitNotes) ? s.visitNotes : []).filter(v => v && typeof v.id === 'string').map(v => ({
     id: String(v.id).slice(0, 60), date: /^\d{4}-\d{2}-\d{2}$/.test(v.date || '') ? v.date : '', doctor: String(v.doctor || '').slice(0, 80), note: String(v.note || '').slice(0, 2000),
     seen: !!v.seen, undone: !!v.undone,
-    changes: (Array.isArray(v.changes) ? v.changes : []).slice(0, 20).map(c => ({ medId: String((c && c.medId) || '').slice(0, 40), medName: String((c && c.medName) || '').slice(0, 60), from: String((c && c.from) || '').slice(0, 60), to: String((c && c.to) || '').slice(0, 60), reason: String((c && c.reason) || '').slice(0, 200), applied: !!(c && c.applied), undone: !!(c && c.undone), suggest: !!(c && c.suggest) }))
+    changes: (Array.isArray(v.changes) ? v.changes : []).slice(0, 20).map(c => ({ medId: String((c && c.medId) || '').slice(0, 40), medName: String((c && c.medName) || '').slice(0, 60), from: String((c && c.from) || '').slice(0, 60), to: String((c && c.to) || '').slice(0, 60), reason: String((c && c.reason) || '').slice(0, 200), applied: !!(c && c.applied), undone: !!(c && c.undone), suggest: !!(c && c.suggest), pending: !!(c && c.pending) }))
   })).slice(-200);
   s.records = sanitizeRecords(s.records);
   s.importedDocs = (Array.isArray(s.importedDocs) ? s.importedDocs : []).filter(h => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h)).slice(-500);
@@ -3543,8 +3545,7 @@ async function pullDoctorNotes(force){
         const med = (state.meds || []).find(m => m.id === String(c.medId || ''));
         const to = String(c.newDose || '').slice(0, 60);
         if(!med || !to){ changes.push({ medId: String(c.medId || '').slice(0, 40), medName: med ? med.name : 'A medication no longer on your list', from: '', to, reason: String(c.reason || '').slice(0, 200), applied: false, undone: false }); return; }
-        changes.push({ medId: med.id, medName: String(med.name).slice(0, 60), from: String(med.dose || '').slice(0, 60), to, reason: String(c.reason || '').slice(0, 200), applied: true, undone: false });
-        med.dose = to;
+        changes.push({ medId: med.id, medName: String(med.name).slice(0, 60), from: String(med.dose || '').slice(0, 60), to, reason: String(c.reason || '').slice(0, 200), applied: false, undone: false, pending: true });
       });
       state.visitNotes.push({ id: 'dn_' + String(row.id).slice(0, 36), date: String(row.created_at || '').slice(0, 10) || todayStr(), doctor: String(row.doctor_name || 'Your doctor').slice(0, 80), note: String(row.note || '').slice(0, 2000), seen: false, undone: false, changes });
       added++;
@@ -3566,7 +3567,7 @@ function renderDoctorUi(){
   ['doctorBannerHome', 'doctorBannerAppt'].forEach(id => { const e = document.getElementById(id); if(e) e.innerHTML = bannerHtml; });
   if(!list) return;
   list.innerHTML = notes.length ? '<h3 style="font-size:15px;margin:16px 0 4px;">Visit notes</h3>' + notes.map(n => {
-    const chg = n.changes.map(c => '<div class="vn-chg"><b>' + escapeHtml(c.medName) + '</b>: ' + (c.from ? '<s>' + escapeHtml(c.from) + '</s> → ' : '') + escapeHtml(c.to) + (c.undone ? ' <em>(undone)</em>' : (c.suggest ? ' <em>(not on your list)</em> <button class="ghost" onclick="addSuggestedMed(\'' + escapeHtml(n.id) + '\',' + n.changes.indexOf(c) + ')">Add to my list</button>' : (c.applied ? '' : ' <em>(not applied)</em>'))) + (c.reason ? '<br><small>' + escapeHtml(c.reason) + '</small>' : '') + '</div>').join('');
+    const chg = n.changes.map(c => '<div class="vn-chg"><b>' + escapeHtml(c.medName) + '</b>: ' + (c.from ? '<s>' + escapeHtml(c.from) + '</s> → ' : '') + escapeHtml(c.to) + (c.undone ? ' <em>(undone)</em>' : (c.suggest ? ' <em>(not on your list)</em> <button class="ghost" onclick="addSuggestedMed(\'' + escapeHtml(n.id) + '\',' + n.changes.indexOf(c) + ')">Add to my list</button>' : (c.pending ? ' <span class="vn-ask"><button class="primary" onclick="acceptDoseChange(\'' + escapeHtml(n.id) + '\',' + n.changes.indexOf(c) + ')">Update my list</button> <button class="ghost" onclick="keepMyDose(\'' + escapeHtml(n.id) + '\',' + n.changes.indexOf(c) + ')">Keep my dose</button></span>' : (c.applied ? '' : ' <em>(not applied)</em>')))) + (c.reason ? '<br><small>' + escapeHtml(c.reason) + '</small>' : '') + '</div>').join('');
     const canUndo = n.changes.some(c => c.applied && !c.undone);
     const shut = vnShut(n.id);
     const peek = (n.note || '').replace(/\s+/g, ' ').trim().slice(0, 70);
@@ -3662,8 +3663,9 @@ function applyMedList(meds){
       const cur = doseKey(m.dose), nxt = doseKey(rm.dose);
       if(rm.dose && ((!cur) || (nxt && cur !== nxt))){
         if(nxt && state.dismissedChanges.includes(m.id + '|' + nxt)) return;   // you undid this one before: don't redo it
-        changes.push({ medId: m.id, medName: String(m.name).slice(0, 60), from: String(m.dose || '').slice(0, 60), to: rm.dose.slice(0, 60), reason: '', applied: true, undone: false, suggest: false });
-        m.dose = rm.dose.slice(0, 60);
+        if(changes.some(c => c.medId === m.id)) return;
+        if((state.visitNotes || []).some(v => (v.changes || []).some(c => c.pending && c.medId === m.id && doseKey(c.to) === nxt))) return;   // already waiting for your OK
+        changes.push({ medId: m.id, medName: String(m.name).slice(0, 60), from: String(m.dose || '').slice(0, 60), to: rm.dose.slice(0, 60), reason: '', applied: false, undone: false, suggest: false, pending: true });
       }
     } else if(changes.filter(c => c.suggest).length < 15){
       const k = 'add|' + medNorm(rm.name); if(state.dismissedChanges.includes(k)) return;
@@ -3681,8 +3683,8 @@ async function applyRecordImport(p, hash){
   state.importedDocs.push(hash); state.importedDocs = state.importedDocs.slice(-500);
   state.visitNotes.push({ id: 'rec_' + hash.slice(0, 12) + '_' + Date.now().toString(36), date: p.date || todayStr(), doctor: p.doctor, note: p.note, seen: false, undone: false, changes: changes.slice(0, 20) });
   scheduleAutosave(); renderDoctorUi(); try{ renderMedGroups(); renderHome(); }catch(e){}
-  const n = changes.filter(c => c.applied).length;
-  showToast(n ? 'Imported ✓ ' + n + ' dose update' + (n === 1 ? '' : 's') + ' applied' : 'Imported ✓');
+  const n = changes.filter(c => c.pending).length;
+  showToast(n ? 'Imported ✓ ' + n + ' dose change' + (n === 1 ? '' : 's') + ' to review in Care' : 'Imported ✓');
 }
 function addSuggestedMed(noteId, idx){
   ensureExtras(); const n = state.visitNotes.find(x => x.id === noteId); const c = n && n.changes[idx]; if(!c || !c.suggest) return;
@@ -5932,3 +5934,21 @@ function buildAutoimmuneDemoState(){
   });
   return st;
 }
+
+
+/* ---------- record dose changes wait for your OK instead of changing your list on their own ---------- */
+function acceptDoseChange(noteId, i){
+  const n = (state.visitNotes || []).find(x => x.id === noteId); const c = n && n.changes && n.changes[i]; if(!c || !c.pending) return;
+  const med = (state.meds || []).find(m => m.id === c.medId);
+  if(!med){ c.pending = false; showToast('That medication is no longer on your list'); scheduleAutosave(); renderDoctorUi(); return; }
+  c.from = String(med.dose || '').slice(0, 60); med.dose = c.to; c.pending = false; c.applied = true;
+  scheduleAutosave(); renderDoctorUi(); try{ renderMedGroups(); renderHome(); }catch(e){}
+  showToast('Updated ' + med.name + ' to ' + c.to);
+}
+function keepMyDose(noteId, i){
+  const n = (state.visitNotes || []).find(x => x.id === noteId); const c = n && n.changes && n.changes[i]; if(!c || !c.pending) return;
+  c.pending = false; c.undone = true;
+  const dk = doseKey(c.to); if(dk){ if(!Array.isArray(state.dismissedChanges)) state.dismissedChanges = []; state.dismissedChanges.push(c.medId + '|' + dk); state.dismissedChanges = state.dismissedChanges.slice(-200); }
+  scheduleAutosave(); renderDoctorUi(); showToast('Kept your dose');
+}
+function pendingDoseCount(){ let k = 0; (state.visitNotes || []).forEach(n => (n.changes || []).forEach(c => { if(c.pending) k++; })); return k; }
