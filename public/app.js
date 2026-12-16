@@ -5952,3 +5952,110 @@ function keepMyDose(noteId, i){
   scheduleAutosave(); renderDoctorUi(); showToast('Kept your dose');
 }
 function pendingDoseCount(){ let k = 0; (state.visitNotes || []).forEach(n => (n.changes || []).forEach(c => { if(c.pending) k++; })); return k; }
+
+
+/* ---------- Read an uploaded record (PDF or photo) with AI, then you check every item before it is saved ---------- */
+let recRead = null;
+const REC_AI_SRC = 'Uploaded file (AI-read)';
+function loadScript(src){ return new Promise((res, rej) => { if(document.querySelector('script[src="' + src + '"]')) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+async function pdfLib(){
+  if(!window.pdfjsLib){ await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'); window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; }
+  return window.pdfjsLib;
+}
+async function shrinkTo(src, max, q){
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  const k = Math.min(1, max / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * k)); c.height = Math.max(1, Math.round((img.naturalHeight || img.height) * k));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q);
+}
+// Returns { texts: [...] } for PDFs with real text, or { images: [...] } for scans and photos.
+async function recordPieces(f){
+  if(/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)){
+    const lib = await pdfLib(); const doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+    const pages = Math.min(doc.numPages, 8); let all = '';
+    for(let p = 1; p <= pages; p++){ const pg = await doc.getPage(p); const tc = await pg.getTextContent(); all += '\n--- page ' + p + ' ---\n' + tc.items.map(i => i.str).join(' '); }
+    all = all.replace(/[ \t]+/g, ' ').trim();
+    if(all.replace(/--- page \d+ ---/g, '').trim().length >= 200){
+      const texts = []; for(let i = 0; i < all.length && texts.length < 3; i += 12000) texts.push(all.slice(i, i + 12000)); return { texts, pages: doc.numPages };
+    }
+    const images = [];
+    for(let p = 1; p <= Math.min(doc.numPages, 2); p++){ const pg = await doc.getPage(p); const vp0 = pg.getViewport({ scale: 1 }); const vp = pg.getViewport({ scale: Math.min(2.5, 1500 / vp0.width) });
+      const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; images.push(cv.toDataURL('image/jpeg', 0.82)); }
+    return { images, pages: doc.numPages };
+  }
+  const url = URL.createObjectURL(f); try{ return { images: [await shrinkTo(url, 1600, 0.85)], pages: 1 }; } finally { URL.revokeObjectURL(url); }
+}
+function mergeReads(list){
+  const out = { date: '', doctor: '', labs: [], meds: [], conditions: [], allergies: [], summary: '' }; const seen = new Set();
+  list.forEach(r => { if(!r) return; out.date = out.date || r.date || ''; out.doctor = out.doctor || r.doctor || ''; out.summary = out.summary || r.summary || '';
+    ['labs', 'meds', 'conditions', 'allergies'].forEach(k => (r[k] || []).forEach(x => { const key = k + '|' + JSON.stringify(x).toLowerCase(); if(!seen.has(key)){ seen.add(key); out[k].push(x); } })); });
+  return out;
+}
+async function onRecordUpload(inp){
+  const f = inp.files && inp.files[0]; inp.value = ''; if(!f) return;
+  const box = document.getElementById('recAiBox');
+  const say = (t, busy) => { box.innerHTML = '<div class="sub" style="margin-top:12px;">' + (busy ? '<span class="spin"></span> ' : '') + escapeHtml(t) + '</div>'; };
+  const demo = typeof OFF !== 'undefined' && OFF.demo;
+  if(!demo && !currentUserId){ say('Sign in to read a record.'); return; }
+  if(f.size > 25 * 1024 * 1024){ say('That file is too big. Try a file under 25 MB, or a photo of one page.'); return; }
+  if(!demo && lsGet('mct-recai-ok', '0') !== '1'){
+    const ok = await confirmDialog('To read this file, the text (or a picture of the page) is sent to our AI service, Cloudflare Workers AI, for this one request. We do not keep the file. The AI can misread things, so you will check every item before anything is saved. Continue?');
+    if(!ok) return; storageSet('mct-recai-ok', '1');
+  }
+  say('Opening your file…', true);
+  let pieces; try{ pieces = await recordPieces(f); }catch(e){ say('That file could not be opened. Try a PDF, or a clear photo of the page.'); return; }
+  if(demo){ recRead = { date: todayStr(), doctor: 'Dr. Sample, Rheumatology', summary: 'Lab report (sample result in demo mode).', labs: [{ name: 'C-reactive protein (CRP)', value: '12.4', num: 12.4, unit: 'mg/L', range: '0-10', flag: 'high', date: '' }, { name: 'ESR', value: '28', num: 28, unit: 'mm/hr', range: '0-20', flag: 'high', date: '' }], meds: [{ name: 'Methotrexate', dose: '15 mg weekly' }], conditions: [{ name: 'Rheumatoid arthritis' }], allergies: [], pick: {}, file: f.name, sample: true }; renderRecRead(); return; }
+  const calls = (pieces.texts || []).map(t => ({ text: t })).concat((pieces.images || []).map(i => ({ image: i })));
+  say('Reading ' + (calls.length > 1 ? calls.length + ' parts of ' : '') + 'your file… this can take up to a minute.', true);
+  const results = [];
+  for(const body of calls){
+    try{
+      const { data, error } = await supabaseClient.functions.invoke('help-ai', { body: Object.assign({ mode: 'record' }, body) });
+      if(error || !data){ say('Could not reach the reader. Check your connection and try again.'); return; }
+      if(data.error === 'not_configured'){ say('Record reading is not set up yet.'); return; }
+      if(data.limit){ say('You have reached today\'s limit for AI requests. Try again tomorrow.'); return; }
+      if(!data.error) results.push(data);
+    }catch(e){ say('Something went wrong. Try again.'); return; }
+  }
+  const r = mergeReads(results);
+  if(!results.length){ say('I could not read that file. Try a clearer photo or a PDF.'); return; }
+  if(!r.labs.length && !r.meds.length && !r.conditions.length && !r.allergies.length){ say('No lab results, medicines, conditions or allergies were found in that file.'); return; }
+  recRead = Object.assign(r, { pick: {}, file: f.name }); renderRecRead();
+}
+function recKey(k, i){ return k + i; }
+function renderRecRead(){
+  const box = document.getElementById('recAiBox'); if(!box) return; if(!recRead){ box.innerHTML = ''; return; }
+  const r = recRead, on = (k, i) => r.pick[recKey(k, i)] !== false;
+  const row = (k, i, html) => '<label class="ra-row"><input type="checkbox" ' + (on(k, i) ? 'checked' : '') + ' onchange="recRead.pick[\'' + recKey(k, i) + '\']=this.checked"><span>' + html + '</span></label>';
+  const sec = (title, k, fmt) => (r[k] && r[k].length) ? '<div class="ra-sec"><b>' + title + '</b>' + r[k].map((x, i) => row(k, i, fmt(x))).join('') + '</div>' : '';
+  box.innerHTML = '<div class="ms-card ra-card"><b>Check what the AI read</b>'
+    + '<div class="ra-warn" role="note">Read by AI from <i>' + escapeHtml(r.file || 'your file') + '</i>. AI can misread numbers or names. Compare each item with your document and untick anything that is wrong. Nothing is saved until you tap Save.</div>'
+    + (r.summary ? '<div class="sub">' + escapeHtml(r.summary) + '</div>' : '')
+    + '<div class="ra-meta"><label>Date of the document<input type="date" id="raDate" value="' + escapeHtml(r.date || '') + '"></label><label>Doctor or clinic<input id="raDoc" maxlength="80" value="' + escapeHtml(r.doctor || '') + '"></label></div>'
+    + sec('Lab results', 'labs', l => escapeHtml(l.name) + ': <b>' + escapeHtml(l.value) + (l.unit ? ' ' + escapeHtml(l.unit) : '') + '</b>' + (l.range ? ' <small>(range ' + escapeHtml(l.range) + ')</small>' : '') + (l.flag ? ' <small class="ra-flag">' + escapeHtml(l.flag) + '</small>' : '') + (l.date ? ' <small>' + escapeHtml(l.date) + '</small>' : ''))
+    + sec('Medicines', 'meds', m => escapeHtml(m.name) + (m.dose ? ' <b>' + escapeHtml(m.dose) + '</b>' : '') + ' <small>(you will be asked before any dose on your list changes)</small>')
+    + sec('Conditions', 'conditions', x => escapeHtml(x.name))
+    + sec('Allergies', 'allergies', x => escapeHtml(x.name) + (x.reaction ? ' <small>(' + escapeHtml(x.reaction) + ')</small>' : ''))
+    + '<div style="display:flex;gap:8px;margin-top:12px;"><button class="primary" onclick="saveRecRead()">Save checked items</button><button class="ghost" onclick="recRead=null;renderRecRead()">Cancel</button></div></div>';
+}
+function saveRecRead(){
+  const r = recRead; if(!r) return; ensureExtras();
+  const dEl = document.getElementById('raDate'), docEl = document.getElementById('raDoc');
+  const docDate = /^\d{4}-\d{2}-\d{2}$/.test(dEl && dEl.value || '') ? dEl.value : todayStr();
+  const doctor = String(docEl && docEl.value || r.doctor || 'Uploaded record').slice(0, 80);
+  const pick = (k) => (r[k] || []).filter((x, i) => r.pick[recKey(k, i)] !== false);
+  const labs = pick('labs').map(l => cleanLab(Object.assign({}, l, { date: l.date || docDate, source: REC_AI_SRC }))).filter(Boolean);
+  const conds = pick('conditions').map(c => cleanCond({ name: c.name, status: 'active', since: '', source: REC_AI_SRC })).filter(Boolean);
+  const alls = pick('allergies').map(a => cleanAllergy({ name: a.name, reaction: a.reaction, severity: '', source: REC_AI_SRC })).filter(Boolean);
+  const prev = state.records || {}; const k3 = x => (x.name + '|' + (x.date || '') + '|' + (x.value || '')).toLowerCase();
+  const have = new Set((prev.labs || []).map(k3)), haveC = new Set((prev.conditions || []).map(x => x.name.toLowerCase())), haveA = new Set((prev.allergies || []).map(x => x.name.toLowerCase()));
+  const nl = labs.filter(l => !have.has(k3(l))), nc = conds.filter(c => !haveC.has(c.name.toLowerCase())), na = alls.filter(a => !haveA.has(a.name.toLowerCase()));
+  state.records = { labs: (prev.labs || []).concat(nl).slice(-400), conditions: (prev.conditions || []).concat(nc).slice(-80), allergies: (prev.allergies || []).concat(na).slice(-50), updated: Date.now() };
+  const meds = pick('meds').filter(m => m.name).map(m => ({ name: m.name, dose: m.dose || '' }));
+  const changes = meds.length ? applyMedList(meds) : [];
+  state.visitNotes.push({ id: 'up_' + Date.now().toString(36), date: docDate, doctor, note: ((r.summary ? r.summary + '\n' : '') + 'Read by AI from an uploaded file and checked by you.').slice(0, 2000), seen: false, undone: false, changes: changes.slice(0, 20) });
+  recRead = null; renderRecRead(); scheduleAutosave();
+  try{ renderRecordsCard(); renderDoctorUi(); renderMedGroups(); renderHome(); }catch(e){}
+  const pend = changes.filter(c => c.pending).length;
+  showToast('Saved ✓ ' + nl.length + ' lab result' + (nl.length === 1 ? '' : 's') + (pend ? ' · ' + pend + ' dose change' + (pend === 1 ? '' : 's') + ' to review' : ''));
+}
