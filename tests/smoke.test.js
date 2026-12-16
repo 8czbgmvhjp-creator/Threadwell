@@ -448,6 +448,53 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
   });
   ok('AI record reader (demo): review card shown, only ticked items saved as AI-read, note added, meds not changed, no duplicate labs', Object.values(rr).every(Boolean), JSON.stringify(rr));
 
+  const gv = await page.evaluate(async () => {
+    const saved = JSON.stringify(state), t = todayStr();
+    // body map: tapping cycles 1 -> 2 -> 3 -> off, stats count days, sanitizer drops junk
+    viewingDate = t; tapBody('knee_l'); tapBody('knee_l'); const two = (state.logs[t].body || {}).knee_l === 2;
+    tapBody('knee_l'); tapBody('knee_l'); const off = !state.logs[t].body;
+    for(let i = 0; i < 4; i++){ const l = ensureLog(addDays(t, -i)); l.body = { knee_l: 2, head: 1 }; }
+    const bs = bodyStats(14); const counted = bs.n === 4 && bs.list[0].days === 4;
+    const junk = sanitizeState(JSON.parse(JSON.stringify(Object.assign({}, state, { logs: { [t]: Object.assign({}, state.logs[t], { body: { knee_l: 9, 'BAD KEY': 2, head: 1 } }) } })))).logs[t].body;
+    const cleanBody = junk && junk.head === 1 && !('knee_l' in junk) && !('BAD KEY' in junk);
+    // symptoms that show up together
+    const c = state.conditions[0] || (state.conditions[0] = { id: 'c_t', name: 'Test', symptoms: [] });
+    for(let i = 0; i < 6; i++){ const l = ensureLog(addDays(t, -i)); l.touched = { pain: true }; l.symptomsByCondition = { [c.id]: i < 4 ? ['Fatigue', 'Joint pain'] : ['Headache'] }; }
+    const cp = coocPairs(14); const together = cp.list.some(x => [x.x, x.y].sort().join('+') === 'Fatigue+Joint pain' && x.both === 4);
+    // emergency card QR
+    state.medicalId = Object.assign({}, state.medicalId || {}, { name: 'Zoë Test', allergies: 'Penicillin' });
+    const qtext = /Zoë Test/.test(medQrText()) && /Penicillin/.test(medQrText());
+    document.getElementById('midQrBtn') && (await toggleMedQr());
+    const qr = !!document.querySelector('#midQr svg');
+    // pregnancy week math
+    const pw = pregWeek(addDays(t, 140)); const preg = pw.w === 20 && pw.d === 0;
+    // ask about your data: summary has entries but no notes or watch data; demo answers
+    const l0 = ensureLog(t); l0.note = 'SECRET-NOTE'; l0.sleep = 6; l0.sleepLogged = true; l0.sleepSource = 'device'; l0.measures = Object.assign({}, l0.measures, { steps: 12345 });
+    const sum = dataSummary(30); const summaryOk = /Fatigue/.test(sum) && !/SECRET-NOTE/.test(sum) && !/12345/.test(sum) && !new RegExp(t + '[^\\n]*sleep 6').test(sum);
+    document.getElementById('askDataIn').value = 'Does dairy make my pain worse?'; await askMyData();
+    const asked = /not medical advice/i.test(document.getElementById('askDataOut').innerText);
+    state = JSON.parse(saved);
+    return { two, off, counted, cleanBody, together, qtext, qr, preg, summaryOk, asked };
+  });
+  ok('body map, symptoms together, QR emergency card, pregnancy weeks and ask-about-my-data (demo) work, with no notes or watch data in the AI summary', Object.values(gv).every(Boolean), JSON.stringify(gv));
+  const fam = await page.evaluate(() => {
+    const saved = JSON.stringify(state); const t = todayStr();
+    const myMeds = state.meds.length; state.logs[t] = Object.assign(state.logs[t] || defaultLogShape(), { pain: 3, touched: { pain: true } });
+    document.getElementById('famName').value = 'Maya'; addFamily();
+    const kid = state._fam.list.find(p => p.name === 'Maya'); const added = !!kid && onMainProfile();
+    switchProfile(kid.id); try{ closeOnboarding && closeOnboarding(); }catch(e){} document.querySelectorAll('.modal-bg,.overlay').forEach(m => m.classList.remove('open'));
+    const separate = !onMainProfile() && state.meds.length === 0 && !state.logs[t];
+    state.meds.push({ id: 'm_k', name: 'Ibuprofen', time: 'Morning', dose: '', refill: '' }); state.logs[t] = Object.assign(defaultLogShape(), { pain: 7, touched: { pain: true } });
+    const banner = /Maya/.test(document.getElementById('profBanner').innerText);
+    switchProfile('me');
+    const back = onMainProfile() && state.meds.length === myMeds && state.logs[t].pain === 3 && state._fam.store[kid.id].meds[0].name === 'Ibuprofen';
+    const s2 = sanitizeState(JSON.parse(JSON.stringify(Object.assign({}, state, { _fam: Object.assign({}, state._fam, { active: 'nope', list: state._fam.list.concat([{ id: '<x>', name: 'Bad' }]) }) }))));
+    const sanitized = s2._fam.active === 'me' && !s2._fam.list.some(p => p.id === '<x>');
+    state = JSON.parse(saved); render();
+    return { added, separate, banner, back, sanitized };
+  });
+  ok('family profiles: add, switch keeps each person\'s data apart, banner shows who, back to me restores, bad data cleaned', Object.values(fam).every(Boolean), JSON.stringify(fam));
+
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

@@ -7,7 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // A provider only shows up in the app once its client ID and secret are set as Supabase secrets.
 const env = (k: string) => (Deno.env.get(k) || "").trim();
 const REDIRECT = () => env("WEARABLE_REDIRECT_URI") || "https://xebaboioiydakvjbqvhq.supabase.co/functions/v1/wearable-callback";
-type ProviderId = "google" | "oura";
+type ProviderId = "google" | "oura" | "withings";
 type Prov = { id: ProviderId; label: string; clientId: string; secret: string; auth: string; token: string; scopes: string; pkce: boolean };
 const PROVIDERS: Record<ProviderId, () => Prov> = {
   google: () => ({
@@ -24,16 +24,23 @@ const PROVIDERS: Record<ProviderId, () => Prov> = {
     auth: "https://cloud.ouraring.com/oauth/authorize", token: "https://api.ouraring.com/oauth/token", pkce: false,
     scopes: env("OURA_SCOPES") || "daily heartrate",
   }),
+  withings: () => ({
+    id: "withings", label: "Withings", clientId: env("WITHINGS_CLIENT_ID"), secret: env("WITHINGS_CLIENT_SECRET"),
+    auth: "https://account.withings.com/oauth2_user/authorize2", token: "https://wbsapi.withings.net/v2/oauth2", pkce: false,
+    scopes: env("WITHINGS_SCOPES") || "user.activity",
+  }),
 };
-const prov = (id: unknown): Prov | null => (id === "google" || id === "oura") ? PROVIDERS[id]() : null;
+const prov = (id: unknown): Prov | null => (id === "google" || id === "oura" || id === "withings") ? PROVIDERS[id]() : null;
 const ready = (p: Prov) => !!(p.clientId && p.secret);
 const b64u = (a: Uint8Array) => { let s = ""; for (const x of a) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 
 async function tokenCall(p: Prov, params: Record<string, string>) {
-  const body = new URLSearchParams({ ...params, client_id: p.clientId, client_secret: p.secret });
+  const body = new URLSearchParams({ ...params, client_id: p.clientId, client_secret: p.secret, ...(p.id === "withings" ? { action: "requesttoken" } : {}) });
   const r = await fetch(p.token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", Accept: "application/json" }, body });
   if (!r.ok) throw new Error(p.id + " token " + r.status + " " + (await r.text()).slice(0, 160));
-  return await r.json();
+  const j = await r.json();
+  if (p.id === "withings") { if (j?.status !== 0 || !j?.body) throw new Error("withings token status " + j?.status); return j.body; }   // Withings wraps replies in { status, body }
+  return j;
 }
 
 Deno.serve(async (req) => {

@@ -7,7 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // A provider only shows up in the app once its client ID and secret are set as Supabase secrets.
 const env = (k: string) => (Deno.env.get(k) || "").trim();
 const REDIRECT = () => env("WEARABLE_REDIRECT_URI") || "https://xebaboioiydakvjbqvhq.supabase.co/functions/v1/wearable-callback";
-type ProviderId = "google" | "oura";
+type ProviderId = "google" | "oura" | "withings";
 type Prov = { id: ProviderId; label: string; clientId: string; secret: string; auth: string; token: string; scopes: string; pkce: boolean };
 const PROVIDERS: Record<ProviderId, () => Prov> = {
   google: () => ({
@@ -24,16 +24,23 @@ const PROVIDERS: Record<ProviderId, () => Prov> = {
     auth: "https://cloud.ouraring.com/oauth/authorize", token: "https://api.ouraring.com/oauth/token", pkce: false,
     scopes: env("OURA_SCOPES") || "daily heartrate",
   }),
+  withings: () => ({
+    id: "withings", label: "Withings", clientId: env("WITHINGS_CLIENT_ID"), secret: env("WITHINGS_CLIENT_SECRET"),
+    auth: "https://account.withings.com/oauth2_user/authorize2", token: "https://wbsapi.withings.net/v2/oauth2", pkce: false,
+    scopes: env("WITHINGS_SCOPES") || "user.activity",
+  }),
 };
-const prov = (id: unknown): Prov | null => (id === "google" || id === "oura") ? PROVIDERS[id]() : null;
+const prov = (id: unknown): Prov | null => (id === "google" || id === "oura" || id === "withings") ? PROVIDERS[id]() : null;
 const ready = (p: Prov) => !!(p.clientId && p.secret);
 const b64u = (a: Uint8Array) => { let s = ""; for (const x of a) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 
 async function tokenCall(p: Prov, params: Record<string, string>) {
-  const body = new URLSearchParams({ ...params, client_id: p.clientId, client_secret: p.secret });
+  const body = new URLSearchParams({ ...params, client_id: p.clientId, client_secret: p.secret, ...(p.id === "withings" ? { action: "requesttoken" } : {}) });
   const r = await fetch(p.token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", Accept: "application/json" }, body });
   if (!r.ok) throw new Error(p.id + " token " + r.status + " " + (await r.text()).slice(0, 160));
-  return await r.json();
+  const j = await r.json();
+  if (p.id === "withings") { if (j?.status !== 0 || !j?.body) throw new Error("withings token status " + j?.status); return j.body; }   // Withings wraps replies in { status, body }
+  return j;
 }
 
 const cors = { "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") ?? "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Vary": "Origin" };
@@ -143,6 +150,32 @@ async function pullOura(token: string, days: number): Promise<Day[]> {
   return [...D.m.values()];
 }
 
+// ---- Withings (scales, watches, sleep analyzers): POST form requests, replies wrapped in { status, body } ----
+async function withingsCall(path: string, params: Record<string, string>, token: string) {
+  const r = await fetch("https://wbsapi.withings.net" + path, { method: "POST", headers: { Authorization: "Bearer " + token, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params) });
+  if (!r.ok) throw new Error("upstream " + r.status);
+  const j = await r.json();
+  if (j?.status === 401) throw new Error("unauthorized");
+  if (j?.status === 601) throw new Error("busy");
+  if (j?.status !== 0) throw new Error("withings status " + j?.status);
+  return j.body || {};
+}
+async function pullWithings(token: string, days: number): Promise<Day[]> {
+  const start = ymdUTC(new Date(Date.now() - days * 864e5)), end = ymdUTC(new Date(Date.now() + 864e5));
+  const D = dayMap();
+  const act = await withingsCall("/v2/measure", { action: "getactivity", startdateymd: start, enddateymd: end, data_fields: "steps" }, token);
+  for (const a of (act.activities || [])) if (a?.date && typeof a.steps === "number") D.get(String(a.date).slice(0, 10)).steps = a.steps;
+  try {
+    const sl = await withingsCall("/v2/sleep", { action: "getsummary", startdateymd: start, enddateymd: end, data_fields: "total_sleep_time,hr_min" }, token);
+    for (const s of (sl.series || [])) {
+      const d = String(s?.date || "").slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue; const x = D.get(d), dt = s?.data || {};
+      if (typeof dt.total_sleep_time === "number") x.sleep_hours = Math.round(((x.sleep_hours || 0) + dt.total_sleep_time / 3600) * 10) / 10;
+      if (typeof dt.hr_min === "number") x.rhr = dt.hr_min;
+    }
+  } catch (e) { const m = (e as Error).message; if (m === "unauthorized") throw e; console.error("withings sleep", m); }
+  return [...D.m.values()];
+}
+
 function cleanDays(list: Day[]): Day[] {
   const today = ymdUTC(new Date(Date.now() + 864e5));
   return list.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date) && d.date <= today).map((d) => {
@@ -178,7 +211,7 @@ Deno.serve(async (req) => {
 
     if (action === "status") {
       const { data } = await db.from("wearable_tokens").select("provider,last_sync").eq("user_id", user.id);
-      const available = (["google", "oura"] as ProviderId[]).map((id) => PROVIDERS[id]()).filter(ready).map((p) => ({ id: p.id, label: p.label }));
+      const available = (["google", "oura", "withings"] as ProviderId[]).map((id) => PROVIDERS[id]()).filter(ready).map((p) => ({ id: p.id, label: p.label }));
       return json({ available, connected: (data || []).map((r: any) => ({ id: r.provider, label: PROVIDERS[r.provider as ProviderId]().label, lastSync: r.last_sync })) });
     }
     if (action === "start") {
@@ -189,6 +222,7 @@ Deno.serve(async (req) => {
       await db.from("wearable_oauth_state").insert({ state, user_id: user.id, provider: p.id, verifier });
       const q = new URLSearchParams({ response_type: "code", client_id: p.clientId, redirect_uri: REDIRECT(), scope: p.scopes, state });
       if (p.id === "google") { q.set("access_type", "offline"); q.set("prompt", "consent"); }
+      if (p.id === "withings") q.set("scope", p.scopes.replace(/\s+/g, ","));
       if (p.pkce) { q.set("code_challenge", b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))))); q.set("code_challenge_method", "S256"); }
       return json({ url: `${p.auth}?${q}` });
     }
@@ -205,7 +239,7 @@ Deno.serve(async (req) => {
       for (const row of rows) {
         try {
           const span = row.last_sync ? 14 : 60;
-          const pull = (t: string) => row.provider === "google" ? pullGoogle(t, span) : pullOura(t, span);
+          const pull = (t: string) => row.provider === "google" ? pullGoogle(t, span) : row.provider === "withings" ? pullWithings(t, span) : pullOura(t, span);
           let tok = await freshToken(db, user.id, row), list: Day[];
           try { list = await pull(tok); }
           catch (e) { if ((e as Error).message !== "unauthorized") throw e; tok = await freshToken(db, user.id, row, true); list = await pull(tok); }
