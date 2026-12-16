@@ -51,7 +51,7 @@ table{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 14px}th,td
 <tr><td>Medicare claims and coverage</td><td>Showing your visits and prescriptions from claims</td></tr></table>
 <ul>
 <li>Access is read-only. The app never changes your health record.</li>
-<li>Records are shown only to you. They are never sold, shared or used for advertising, and they are never sent to AI features.</li>
+<li>Records are shown only to you. They are never sold, shared or used for advertising, and they are never sent to AI features, except a file you choose to have read by AI (below).</li>
 <li>The connection key is stored encrypted, and it is deleted the moment you disconnect.</li>
 </ul>
 
@@ -64,7 +64,7 @@ table{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 14px}th,td
 </ul>
 
 <h2>AI features (optional)</h2>
-<p>AI features stay off until you agree to them. They are a help assistant, a routine builder, "Questions for your doctor" and meal-photo calorie estimates. They send only what each feature needs: the text you type, the names of the conditions you track, summary numbers such as average pain or sleep, or the meal photo you take. They never send your name, notes, medication names, health records or wearable data. Requests go to an AI service provider, currently Cloudflare Workers AI, only to write that one reply. Meal photos are not saved. You can make up to 20 AI requests a day. AI answers are general information, not medical advice.</p>
+<p>AI features stay off until you agree to them. They are a help assistant, a routine builder, "Questions for your doctor" and meal-photo calorie estimates. They send only what each feature needs: the text you type, the names of the conditions you track, summary numbers such as average pain or sleep, or the meal photo you take. Apart from record reading below, they never send your name, notes, medication names, health records or wearable data. <b>Reading a record with AI:</b> if you choose a PDF or photo of a medical document to be read, its text (or a picture of the page) is sent for that one request so the AI can list the lab results, medicines, conditions and allergies in it. The file itself is not saved, and nothing is added until you check each item and tap Save. Dose changes still need your OK. Requests go to an AI service provider, currently Cloudflare Workers AI, only to write that one reply. Meal photos are not saved. You can make up to 20 AI requests a day. AI answers are general information, not medical advice.</p>
 
 <h2>Sharing and other optional features</h2>
 <ul>

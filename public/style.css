@@ -1282,3 +1282,10 @@ header.top{background:color-mix(in srgb,var(--paper) 88%,transparent)!important;
 #scoreCard .ceil{font-size:13px!important}
 #diseaseMeasureCard[hidden]{display:none!important}
 .mf small{width:auto!important;min-width:46px}
+
+/* AI record reader review */
+.ra-card b{display:inline}.ra-warn{margin:8px 0;padding:10px 12px;border-radius:12px;background:var(--juniper-light);color:var(--ink);font-size:14px;line-height:1.45}
+.ra-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.ra-meta label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-soft)}.ra-meta input{width:100%;min-width:0;box-sizing:border-box}
+.ra-sec{margin-top:12px}.ra-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line-soft);font-size:15px;cursor:pointer}.ra-row input{margin-top:3px;width:20px;height:20px;flex:none}
+.ra-flag{color:var(--berry);font-weight:600}
+@media (max-width:420px){.ra-meta{grid-template-columns:1fr}}

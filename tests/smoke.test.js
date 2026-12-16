@@ -428,6 +428,25 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
     return { untouched, again, accepted, kept };
   });
   ok('record dose changes wait for OK: list untouched until accepted, no duplicates, Keep my dose remembered', Object.values(dz).every(Boolean), JSON.stringify(dz));
+  const rr = await page.evaluate(async () => {
+    const saved = JSON.stringify(state);
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+    const bin = Uint8Array.from(atob(png), ch => ch.charCodeAt(0));
+    const f = new File([bin], 'labs.png', { type: 'image/png' });
+    state.records = { labs: [], conditions: [], allergies: [], updated: 0 }; state.visitNotes = []; const nMeds = state.meds.length;
+    await onRecordUpload({ files: [f], value: '' });
+    const shown = !!document.querySelector('#recAiBox .ra-card') && /Check what the AI read/.test(document.getElementById('recAiBox').innerText);
+    recRead.pick['labs1'] = false; saveRecRead();
+    const labs = state.records.labs.map(l => l.name + '|' + l.source);
+    const onlyCrp = labs.length === 1 && /CRP/.test(labs[0]) && /AI-read/.test(labs[0]);
+    const note = state.visitNotes.some(v => /^up_/.test(v.id) && /checked by you/.test(v.note));
+    const medsUntouched = state.meds.length === nMeds;
+    const again = (() => { recRead = { date: todayStr(), doctor: '', summary: '', labs: [{ name: 'C-reactive protein (CRP)', value: '12.4', unit: 'mg/L', range: '', flag: '', date: '' }], meds: [], conditions: [], allergies: [], pick: {}, file: 'x' }; saveRecRead(); return state.records.labs.length === 1; })();
+    const merged = mergeReads([{ labs: [{ name: 'A', value: '1' }], meds: [], conditions: [], allergies: [] }, { labs: [{ name: 'A', value: '1' }, { name: 'B', value: '2' }], meds: [], conditions: [], allergies: [], date: '2026-01-02' }]);
+    state = JSON.parse(saved);
+    return { shown, onlyCrp, note, medsUntouched, noDuplicateLab: again, mergeDedupe: merged.labs.length === 2 && merged.date === '2026-01-02' };
+  });
+  ok('AI record reader (demo): review card shown, only ticked items saved as AI-read, note added, meds not changed, no duplicate labs', Object.values(rr).every(Boolean), JSON.stringify(rr));
 
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();
