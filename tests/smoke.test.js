@@ -398,6 +398,21 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
     return { scores, symptom, unknownInNote, meds, counted, sleepOk, ui };
   });
   ok('watch check-ins: scores, symptoms matched by name, unknown text kept as plain note, meds slot marked taken, bad entries ignored; device sleep/steps merge; setup UI', Object.values(w).every(Boolean), JSON.stringify(w));
+  const fd = await page.evaluate(() => {
+    const saved = JSON.stringify(state), t = todayStr();
+    state.logs = {};
+    for(let i = 30; i >= 0; i--){ const ds = addDays(t, -i), l = defaultLogShape(); l.touched = { pain: true }; l.foods = i % 3 === 0 ? ['Dairy', 'Vegetables & fruit'] : ['Vegetables & fruit', 'Oily fish']; l.pain = 3; state.logs[ds] = l; }
+    for(let i = 30; i >= 0; i--){ const ds = addDays(t, -i); if(i % 3 === 0 && i > 0) state.logs[addDays(ds, 1)].pain = 7; }
+    const r = foodPatterns(60); const top = r.list[0] || {};
+    const clean = sanitizeState(JSON.parse(JSON.stringify(state)));
+    const keeps = Array.isArray(clean.logs[t].foods) && clean.logs[t].foods.length === 2;
+    state = JSON.parse(saved); state.conditions = [{ id: 'c_x', name: 'Rheumatoid arthritis', symptoms: [] }];
+    const ra = MEASURES.filter(measureRelevant).map(m => m.key);
+    state = JSON.parse(saved);
+    const demo = sanitizeState(buildAutoimmuneDemoState());
+    return { dairyNextDay: top.food === 'Dairy' && top.kind === 'next' && top.d >= 3, kept: keeps, raMeasures: ra.includes('pga') && ra.includes('stiff') && !ra.includes('stools'), demo: demo.conditions[0].name === 'Rheumatoid arthritis' && Object.values(demo.logs).some(l => (l.foods || []).length) && foodPatterns.length === 1 };
+  });
+  ok('food and symptoms: next-day dairy pattern found, food tags kept when saved, autoimmune measures shown for RA only, autoimmune demo builds', Object.values(fd).every(Boolean), JSON.stringify(fd));
 
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();

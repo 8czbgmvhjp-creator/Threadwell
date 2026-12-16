@@ -546,6 +546,14 @@ const TEMPLATES = [
   {name:'Period pain / endometriosis', desc:'Cramping, back pain, flow', symptoms:['Cramping','Back pain','Heavy flow','Nausea']},
   {name:'Blood pressure', desc:'Headache, dizziness, readings', symptoms:['Headache','Dizziness','Fatigue']},
   {name:'Allergies', desc:'Sneezing, itchy eyes, rash', symptoms:['Sneezing','Itchy eyes','Congestion','Rash']},
+  {name:'Rheumatoid arthritis', desc:'Autoimmune · joint pain, morning stiffness, swelling', symptoms:['Joint pain','Morning stiffness','Swelling','Fatigue','Reduced grip']},
+  {name:'Lupus (SLE)', desc:'Autoimmune · fatigue, joint pain, rash, sun sensitivity', symptoms:['Fatigue','Joint pain','Rash','Sun sensitivity','Mouth sores','Fever']},
+  {name:'Crohn\'s disease', desc:'Autoimmune · belly pain, diarrhea, fatigue', symptoms:['Abdominal pain','Diarrhea','Urgency','Fatigue','Bloating']},
+  {name:'Ulcerative colitis', desc:'Autoimmune · loose stools, urgency, bleeding', symptoms:['Loose stools','Urgency','Rectal bleeding','Abdominal cramps','Fatigue']},
+  {name:'Celiac disease', desc:'Autoimmune · gut symptoms after gluten, fatigue', symptoms:['Bloating','Diarrhea','Abdominal pain','Fatigue','Brain fog']},
+  {name:'Hashimoto\'s thyroiditis', desc:'Autoimmune · tiredness, cold, low mood', symptoms:['Fatigue','Feeling cold','Brain fog','Low mood','Dry skin']},
+  {name:'Psoriasis / psoriatic arthritis', desc:'Autoimmune · skin patches, itch, joint pain', symptoms:['Skin patches','Itch','Joint pain','Morning stiffness','Nail changes']},
+  {name:'Multiple sclerosis', desc:'Autoimmune · fatigue, numbness, balance', symptoms:['Fatigue','Numbness or tingling','Balance problems','Vision changes','Muscle stiffness']},
 ];
 let onboardSelections = new Set();
 
@@ -642,6 +650,7 @@ function sanitizeState(s){
     if(log.touched !== undefined){ if(!log.touched || typeof log.touched !== 'object' || Array.isArray(log.touched)) log.touched = {}; ['pain','energy','mood'].forEach(k => { if(log.touched[k] !== true) delete log.touched[k]; }); }
     if(log.whoop !== undefined) delete log.whoop;
     log.triggers = Array.isArray(log.triggers) ? log.triggers.filter(t => typeof t === 'string').slice(0, 20) : [];
+    if(log.foods !== undefined) log.foods = Array.isArray(log.foods) ? log.foods.filter(t => typeof t === 'string' && t.length <= 40).slice(0, 20) : [];
     const timeOk = t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
     if(!timeOk(log.bedtime)) log.bedtime = '';
     if(!timeOk(log.wakeTime)) log.wakeTime = '';
@@ -1483,6 +1492,7 @@ async function cancelTotpSetup(){
 
 /* ---------- triggers, range, calendar, report extras, CSV, display size ---------- */
 const TRIGGERS = ['Poor sleep','Stress','Caffeine','Alcohol','Skipped meal','Exercise','Weather change','Travel','Cycle','Illness nearby','Screen time','Long day'];
+const FOODS = ['Dairy','Gluten / wheat','Added sugar','Fried or fast food','Red or processed meat','Nightshades','Spicy food','Vegetables & fruit','Oily fish','Whole grains / fiber','Beans & lentils','Fermented foods'];
 let trendRange = 14;
 let calMonth = new Date(); calMonth.setDate(1);
 
@@ -1796,7 +1806,7 @@ const HELP_KB = [
   {k:['ceiling','how hard today','limit today','how much should i do'], a:"Home shows a suggested effort ceiling under Today's scores. It comes from your readiness and your own day-after patterns. It's a gentle guide, not medical advice. You can turn it off in More → General.", go:['Go to Home',{t:'view',v:'home'}]},
   {k:['weekly review','this week','last week','week summary'], a:"Home has a Weekly review comparing this week with last week: pain, energy, mood, sleep, readiness, effort, medications, and triggers.", go:['Go to Home',{t:'view',v:'home'}]},
   {k:['what moves','moves readiness','what affects','what lowers','what helps readiness'], a:"Trends has a card called What moves your readiness. It compares your readiness on days you noted a trigger or took a medication with other days.", go:['Open Trends',{t:'view',v:'trends'}]},
-  {k:['demo','sample data','try it','example'], a:"Add ?demo=1 to the app's web address to open a demo with sample data. Nothing in demo mode is saved.", go:[]},
+  {k:['demo','sample data','try it','example'], a:"Add ?demo=1 to the app's web address to open a demo with sample data, or ?demo=autoimmune for a rheumatoid arthritis demo with food tracking. Nothing in demo mode is saved.", go:[]},
   {k:['emergency','emergency button','red button'], a:"The red SOS button at the top of every screen opens emergency help information. It's not a substitute for calling your local emergency number.", go:['Show it',{t:'emergency'}]}
 ];
 const HELP_CHIPS = ['How do I log my pain?','Add a medication','Share a report with my doctor','Export my data','Turn on 2FA'];
@@ -1937,13 +1947,20 @@ function ensureExtras(){ ['episodes','events','experiments','activities','appoin
 const MEASURES = [
   {key:'glucose', label:'Blood sugar', unit:'mg/dL'}, {key:'sys', label:'Blood pressure (top)', unit:'mmHg'},
   {key:'dia', label:'Blood pressure (bottom)', unit:'mmHg'}, {key:'hr', label:'Resting heart rate', unit:'bpm'},
-  {key:'steps', label:'Steps', unit:'steps'}, {key:'weight', label:'Weight', unit:'lb'}, {key:'temp', label:'Temperature', unit:'°F'}, {key:'hrv', label:'Heart rate variability', unit:'ms'}, {key:'water', label:'Water', unit:'glasses'}
+  {key:'steps', label:'Steps', unit:'steps'}, {key:'weight', label:'Weight', unit:'lb'}, {key:'temp', label:'Temperature', unit:'°F'}, {key:'hrv', label:'Heart rate variability', unit:'ms'}, {key:'water', label:'Water', unit:'glasses'},
+  {key:'pga', label:'Overall disease activity', unit:'0–10', for:/rheumat|lupus|sle\b|psoria|arthritis|crohn|colitis|ibd|celiac|hashimoto|thyroiditis|sclerosis|sj[oö]gren|spondyl|autoimmune|myositis|vasculitis/i},
+  {key:'stiff', label:'Morning stiffness', unit:'minutes', for:/rheumat|arthritis|psoria|lupus|sle\b|spondyl/i},
+  {key:'stools', label:'Loose or liquid stools', unit:'today', for:/crohn|colitis|ibd|celiac|bowel/i},
+  {key:'abd', label:'Abdominal pain', unit:'0–3', for:/crohn|colitis|ibd|celiac|bowel/i},
+  {key:'bleed', label:'Rectal bleeding', unit:'0–3', for:/colitis|crohn|ibd/i}
 ];
+function measureRelevant(m){ return !m.for || (state.conditions || []).some(c => m.for.test(c.name || '')); }
 function renderLogExtras(){ ensureExtras();
   const mf = document.getElementById('measureFields');
   if(mf){
     const cur = currentLog().measures || {};
-    mf.innerHTML = MEASURES.map(m => '<div class="mf"><span>' + m.label + '</span><input type="number" inputmode="decimal" step="any" min="0" aria-label="' + m.label + '" value="' + (cur[m.key] != null ? cur[m.key] : '') + '" onchange="setMeasure(\'' + m.key + '\', this.value)"><small>' + m.unit + '</small></div>').join('');
+    const dm = MEASURES.filter(m => m.for && measureRelevant(m)); const card = document.getElementById('diseaseMeasureCard'); if(card) card.hidden = !dm.length;
+    mf.innerHTML = dm.map(m => '<div class="mf"><span>' + m.label + '</span><input type="number" inputmode="decimal" step="any" min="0" aria-label="' + m.label + '" value="' + (cur[m.key] != null ? cur[m.key] : '') + '" onchange="setMeasure(\'' + m.key + '\', this.value)"><small>' + m.unit + '</small></div>').join('');
   }
   renderEpisodes(); renderEvents();
 }
@@ -3368,6 +3385,8 @@ const CONDITION_LIBRARY = [
  {name:'Heart failure',cat:'Heart & circulation',summary:'A condition in which the heart cannot pump or fill well enough to meet the body’s needs.',symptoms:'May include breathlessness, fatigue, swelling, or difficulty lying flat.',evaluation:'Clinicians may use examination, blood tests, echocardiography, and other investigations.',management:'Care is individualized and often includes medication, monitoring, and a clinician-set plan for fluids or activity.',track:'Breathing, swelling, weight only if your care team recommends it, activity tolerance, and medication changes.'},
  {name:'Osteoarthritis',cat:'Bones, joints & pain',summary:'A joint condition involving changes to cartilage and other joint tissues over time.',symptoms:'Joint pain, stiffness, and reduced movement, often worse with activity or after inactivity.',evaluation:'Assessment uses history and examination; imaging may be used when appropriate.',management:'Care can include suitable movement, strengthening, joint protection, pain treatments, and sometimes surgery.',track:'Pain, stiffness, function, activities, and what helps or worsens symptoms.'},
  {name:'Rheumatoid arthritis',cat:'Bones, joints & pain',summary:'An autoimmune disease that causes inflammation in joints and can affect other parts of the body.',symptoms:'Joint pain, swelling, warmth, and morning stiffness; patterns may change over time.',evaluation:'Diagnosis combines examination, blood tests, and sometimes imaging; no single test is definitive in every case.',management:'Early specialist care and disease-modifying treatment can help control inflammation and prevent damage.',track:'Joint swelling and stiffness, function, fatigue, medication effects, and flare patterns.'},
+ {name:'Lupus (SLE)',cat:'Bones, joints & pain',summary:'An autoimmune disease in which the immune system can inflame many parts of the body, such as joints, skin, kidneys and blood.',symptoms:'Fatigue, joint pain, rashes (often worse with sun), mouth sores, fevers or swelling; symptoms often come and go in flares.',evaluation:'Diagnosis combines symptoms, examination, and blood and urine tests, usually with a rheumatologist.',management:'Treatment is individualized and may include sun protection, antimalarial and immune-targeting medicines, with regular monitoring.',track:'Fatigue, joint pain, rashes, sun exposure, flares, medications, and lab results your care team checks.'},
+ {name:'Hashimoto\'s thyroiditis',cat:'Hormones & metabolism',summary:'An autoimmune condition that gradually affects the thyroid and is a common cause of an underactive thyroid.',symptoms:'May include tiredness, feeling cold, weight change, dry skin, constipation or low mood; some people have no symptoms early on.',evaluation:'Blood tests of thyroid hormones and thyroid antibodies, reviewed by a clinician.',management:'If the thyroid becomes underactive, treatment is usually daily thyroid hormone replacement with periodic blood tests.',track:'Energy, mood, temperature sensitivity, medication timing, and thyroid test results.'},
  {name:'Fibromyalgia',cat:'Bones, joints & pain',summary:'A chronic condition associated with widespread pain, fatigue, sleep difficulties, and changes in how pain is processed.',symptoms:'Widespread pain, tenderness, fatigue, unrefreshing sleep, and concentration difficulties.',evaluation:'Diagnosis is based on symptom history and examination while considering other causes.',management:'A personalized plan may combine pacing, gentle activity, sleep support, education, and selected treatments.',track:'Pain distribution, fatigue, sleep quality, activity tolerance, and daily functioning.'},
  {name:'Osteoporosis',cat:'Bones, joints & pain',summary:'A condition in which bones become less dense or weaker, increasing fracture risk.',symptoms:'Often has no symptoms until a fracture occurs; height loss or back pain can sometimes signal a spinal fracture.',evaluation:'Bone-density testing and assessment of risk factors help guide care.',management:'Care may include adequate nutrition, safe weight-bearing activity, fall prevention, and medication when indicated.',track:'Bone-density test dates, medication adherence, falls, fractures, and clinician recommendations.'},
  {name:'Eczema (atopic dermatitis)',cat:'Skin',summary:'A chronic inflammatory skin condition that can cause itchy, dry, irritated patches.',symptoms:'Itch, dryness, redness or darker patches depending on skin tone, and recurring flares.',evaluation:'Often diagnosed by examining the skin and reviewing personal or family history.',management:'Skin-barrier care, avoiding personal irritants, and clinician-recommended topical or other treatments can help.',track:'Itch, affected areas, products used, exposures, sleep impact, and treatment response.'},
@@ -4536,7 +4555,7 @@ persist = async function(){
   OFF.setStatus(navigator.onLine ? 'pending' : 'offline'); OFF.syncSoon(); return true;
 };
 loadUserState = async function(){
-  if(OFF.demo){ state = sanitizeState(buildDemoState()); viewingDate = todayStr(); render(); return; }
+  if(OFF.demo){ state = sanitizeState(window.__demoKind === 'autoimmune' ? buildAutoimmuneDemoState() : buildDemoState()); viewingDate = todayStr(); render(); return; }
   let isNew = false; const uid = currentUserId; let rec = null;
   if(OFF.ok){ try{ rec = await OFF.getRec(uid); }catch(e){} }
   if(rec && rec.state){ state = sanitizeState(OFF.clone(rec.state)); }
@@ -5723,12 +5742,12 @@ function buildDemoState(){
 async function enterDemo(){
   currentUserId = 'demo'; currentUser = 'Demo'; document.body.classList.add('demo');
   await completeLogin('Demo');
-  const b = document.createElement('div'); b.id = 'demoBanner'; b.innerHTML = 'Demo mode · sample data, nothing is saved · <a href="' + location.pathname + '">Exit demo</a>'; document.body.appendChild(b);
+  const b = document.createElement('div'); b.id = 'demoBanner'; b.innerHTML = 'Demo mode · sample data, nothing is saved · ' + (window.__demoKind === 'autoimmune' ? '<a href="' + location.pathname + '?demo=1">Migraine demo</a>' : '<a href="' + location.pathname + '?demo=autoimmune">Autoimmune demo</a>') + ' · <a href="' + location.pathname + '">Exit demo</a>'; document.body.appendChild(b);
 }
 
 /* ----- startup (works with no connection) ----- */
 bootstrap = async function(){
-  OFF.demo = new URLSearchParams(location.search).get('demo') === '1';
+  { const dq = new URLSearchParams(location.search).get('demo'); OFF.demo = dq === '1' || dq === 'autoimmune'; window.__demoKind = dq === 'autoimmune' ? 'autoimmune' : 'general'; }
   { const wq = new URLSearchParams(location.search).get('wearable'); if(wq){ window.__wearReturn = wq; try{ const u = new URL(location.href); u.searchParams.delete('wearable'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }catch(e){} } }
   { const mq = new URLSearchParams(location.search).get('mychart'); if(mq){ window.__mcReturn = mq; try{ const u = new URL(location.href); u.searchParams.delete('mychart'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }catch(e){} } }
   initTheme(); applyDisplaySize(); applyFont(); applyPrefs(); labelInputs();
@@ -5823,3 +5842,93 @@ function oneNudge(){
 
 /* simpler screens: the 14-day chart lives on Home under today's numbers */
 (function(){ try{ const r = document.querySelector('.ribbon-wrap'), s = document.getElementById('homeSnap'); if(r && s) s.after(r); }catch(e){} })();
+
+
+/* ---------- Food and symptoms (NOURISH: diet alongside symptoms and flares) ---------- */
+function renderFoodChips(){
+  const el = document.getElementById('foodChips'); if(!el) return;
+  const on = currentLog().foods || [];
+  el.innerHTML = FOODS.map(t => '<div class="chip ' + (on.includes(t) ? 'on' : '') + '" role="button" tabindex="0" aria-pressed="' + on.includes(t) + '" data-f="' + escapeHtml(t) + '" onclick="toggleFood(this)">' + escapeHtml(t) + '</div>').join('');
+}
+function toggleFood(el){
+  const log = ensureLog(viewingDate); const t = el.dataset.f;
+  if(!Array.isArray(log.foods)) log.foods = [];
+  const i = log.foods.indexOf(t); if(i >= 0) log.foods.splice(i, 1); else log.foods.push(t);
+  scheduleAutosave(); renderFoodChips();
+}
+// Compares pain on days a food was eaten vs other days where food was recorded, the same day and the next day.
+function foodPatterns(days){
+  const today = todayStr(), out = [];
+  const rows = [];
+  for(let i = days - 1; i >= 0; i--){ const ds = addDays(today, -i), l = gateLog(state.logs[ds]); if(l && Array.isArray(l.foods) && l.foods.length) rows.push({ ds, l }); }
+  if(rows.length < 8) return { rows: rows.length, list: [] };
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  FOODS.forEach(f => {
+    const best = [];
+    [['same', 0], ['next', 1]].forEach(([kind, lag]) => {
+      const w = [], wo = [];
+      rows.forEach(r => { const t = lag ? gateLog(state.logs[addDays(r.ds, 1)]) : r.l; if(!t) return; (r.l.foods.includes(f) ? w : wo).push(t.pain); });
+      if(w.length >= 4 && wo.length >= 4){ const d = avg(w) - avg(wo); if(Math.abs(d) >= 1) best.push({ food: f, kind, d, a: avg(w), b: avg(wo), n: w.length, m: wo.length }); }
+    });
+    if(best.length){ best.sort((x, y) => Math.abs(y.d) - Math.abs(x.d)); out.push(best[0]); }
+  });
+  out.sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
+  return { rows: rows.length, list: out };
+}
+function foodLine(p, html){
+  const when = p.kind === 'next' ? 'the day after eating ' : 'on days with ';
+  const b = s => html ? '<b>' + escapeHtml(s) + '</b>' : s;
+  return (p.d > 0 ? 'Pain was higher ' : 'Pain was lower ') + when + b(p.food) + ': ' + p.a.toFixed(1) + ' vs ' + p.b.toFixed(1) + ' (' + p.n + ' vs ' + p.m + ' days).';
+}
+function renderFoodInsights(){
+  const el = document.getElementById('foodInsights'); if(!el) return;
+  const r = foodPatterns(Math.max(trendRange, 60));
+  if(!r.list.length){
+    el.innerHTML = '<div class="neutral">' + (r.rows < 8 ? 'Tap what you ate on the Check in screen. After about two weeks of food entries, foods that line up with better or worse days, the same day or the next, will show up here.' : 'No food lines up clearly with better or worse days yet. Keep tapping what you eat.') + '</div>';
+    return;
+  }
+  el.innerHTML = r.list.slice(0, 4).map(p => { const lv = p.n >= 12 && Math.abs(p.d) >= 1.5 ? ['strong', 'Stronger pattern'] : p.n >= 7 ? ['mid', 'Building'] : ['low', 'Early signal']; return '<div class="flag">' + foodLine(p, true) + ' <span class="conf ' + lv[0] + '">' + lv[1] + '</span></div>'; }).join('')
+    + '<p class="learn-note">A pattern, not proof. Before cutting out a food, talk with your doctor or a dietitian, especially for gluten (get tested for celiac disease first).</p>';
+}
+function foodReportBlock(){
+  const r = foodPatterns(Math.max(trendRange, 60)); if(!r.list.length) return '';
+  return '<div class="report-block"><h3>Food and symptoms (patterns, not proof)</h3><p>' + r.list.slice(0, 4).map(p => escapeHtml(foodLine(p, false))).join(' ') + '</p></div>';
+}
+{ const _rle = renderLogExtras; renderLogExtras = function(){ _rle.apply(this, arguments); try{ renderFoodChips(); }catch(e){} }; }
+{ const _rti = renderTriggerInsights; renderTriggerInsights = function(){ _rti.apply(this, arguments); try{ renderFoodInsights(); }catch(e){} }; }
+{ const _rr = renderReport; renderReport = function(){ _rr.apply(this, arguments); try{ const b = document.getElementById('reportBody'), blk = foodReportBlock(); if(b && blk && !b.querySelector('.food-blk')){ const w = document.createElement('div'); w.className = 'food-blk'; w.innerHTML = blk; const worth = [...b.querySelectorAll('.report-block h3')].find(x => /Worth discussing/.test(x.textContent)); if(worth) worth.parentNode.before(w); else b.appendChild(w); } }catch(e){} }; }
+
+
+/* ---------- autoimmune demo (?demo=autoimmune): rheumatoid arthritis with food tracking ---------- */
+function buildAutoimmuneDemoState(){
+  const st = buildDemoState(), today = todayStr();
+  let seed = 7171; const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  st.conditions = [{ id: 'c_ra', name: 'Rheumatoid arthritis', symptoms: ['Joint pain', 'Morning stiffness', 'Swelling', 'Fatigue', 'Reduced grip'] }]; st.activeCondition = 'c_ra';
+  st.meds = [{ id: 'm_r1', name: 'Methotrexate', time: 'Evening', dose: '15 mg weekly', refill: addDays(today, 12), left: 3, per: 1 }, { id: 'm_r2', name: 'Folic acid', time: 'Morning', dose: '1 mg', refill: addDays(today, 20), left: 20, per: 1 }, { id: 'm_r3', name: 'Naproxen (as needed)', time: 'Afternoon', dose: '250 mg', refill: '', left: null, per: 1 }];
+  st.visitQs = [{ id: 'q1', q: 'Could dairy be making my joints worse, or is it a coincidence?', done: false }, { id: 'q2', q: 'Should I see a dietitian about an anti-inflammatory eating pattern?', done: false }, { id: 'q3', q: 'Is my morning stiffness improving enough on methotrexate?', done: false }];
+  st.reportQuestions = 'My joints seem worse the day after dairy. Is that worth testing with a dietitian?';
+  st.events = [{ id: 'e_r1', date: addDays(today, -60), label: 'Started methotrexate' }, { id: 'e_r2', date: addDays(today, -21), label: 'Flare after a busy week' }];
+  st.experiments = [{ id: 'x_r1', name: 'More vegetables and fish', start: addDays(today, -28), end: '' }];
+  st.episodes = [];
+  st.medicalId = { name: 'Demo Person', bloodType: 'A+', allergies: 'None known', notes: 'Rheumatoid arthritis. Takes methotrexate weekly.', contactName: 'Sample Contact', contactPhone: '555-0100' };
+  const days = Object.keys(st.logs).sort();
+  let prevDairy = false;
+  days.forEach((ds, k) => {
+    const l = st.logs[ds], i = Math.round((Date.parse(today) - Date.parse(ds)) / 864e5);
+    const foods = [];
+    const dairy = rnd() < 0.35, veg = rnd() < (i < 28 ? 0.75 : 0.45), fried = rnd() < 0.22;
+    if(dairy) foods.push('Dairy'); if(rnd() < 0.5) foods.push('Gluten / wheat'); if(rnd() < 0.35) foods.push('Added sugar'); if(fried) foods.push('Fried or fast food');
+    if(veg) foods.push('Vegetables & fruit'); if(rnd() < (i < 28 ? 0.35 : 0.15)) foods.push('Oily fish'); if(rnd() < 0.4) foods.push('Whole grains / fiber'); if(rnd() < 0.2) foods.push('Red or processed meat');
+    const flare = (i >= 19 && i <= 23) ? 2 : 0;
+    const pain = Math.round(cl(3.4 + (prevDairy ? 1.8 : 0) + (fried ? 0.6 : 0) - (veg ? 0.6 : 0) + flare + (l.triggers.includes('Poor sleep') ? 0.8 : 0) + (rnd() - 0.5) * 1.6, 0, 10));
+    l.pain = pain; l.energy = Math.round(cl(8 - pain * 0.55 + (rnd() - 0.5) * 2, 0, 10)); l.mood = Math.round(cl(7.4 - pain * 0.3 + (rnd() - 0.5) * 2, 0, 10));
+    l.foods = foods; l.triggers = l.triggers.filter(t => t !== 'Stress' || rnd() < 0.5);
+    l.measures = Object.assign({}, l.measures, { pga: Math.round(cl(pain + (rnd() - 0.5) * 2, 0, 10)), stiff: Math.round(cl(10 + pain * 9 + (rnd() - 0.5) * 20, 0, 240)) });
+    const syms = pain >= 6 ? ['Joint pain', 'Morning stiffness', 'Swelling'].concat(rnd() < 0.6 ? ['Fatigue'] : []) : pain >= 4 ? ['Joint pain', 'Morning stiffness'] : (rnd() < 0.4 ? ['Morning stiffness'] : []);
+    l.symptomsByCondition = { c_ra: syms }; const sev = {}; syms.forEach(x => { sev['c_ra|' + x] = Math.max(1, Math.min(5, Math.round(pain / 2))); }); l.symptomSeverity = sev;
+    l.medsOn = ['m_r2'].concat(new Date(ds + 'T00:00:00').getDay() === 5 ? ['m_r1'] : []).concat(pain >= 6 ? ['m_r3'] : []);
+    prevDairy = dairy;
+  });
+  return st;
+}
