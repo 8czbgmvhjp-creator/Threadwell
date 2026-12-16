@@ -1,8 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">Beyond Today</string>
-    <string name="title_activity_main">Beyond Today</string>
-    <string name="package_name">app.beyondtoday</string>
-    <string name="custom_url_scheme">app.beyondtoday</string>
-    <string name="health_connect_privacy_policy_url">https://beyondtoday.app/terms.html#privacy</string>
-</resources>
