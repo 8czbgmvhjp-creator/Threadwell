@@ -413,6 +413,21 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
     return { dairyNextDay: top.food === 'Dairy' && top.kind === 'next' && top.d >= 3, kept: keeps, raMeasures: ra.includes('pga') && ra.includes('stiff') && !ra.includes('stools'), demo: demo.conditions[0].name === 'Rheumatoid arthritis' && Object.values(demo.logs).some(l => (l.foods || []).length) && foodPatterns.length === 1 };
   });
   ok('food and symptoms: next-day dairy pattern found, food tags kept when saved, autoimmune measures shown for RA only, autoimmune demo builds', Object.values(fd).every(Boolean), JSON.stringify(fd));
+  const dz = await page.evaluate(() => {
+    const saved = JSON.stringify(state);
+    state.meds = [{ id: 'm_q', name: 'Methotrexate', time: 'Evening', dose: '10 mg', refill: '' }]; state.visitNotes = []; state.dismissedChanges = [];
+    const ch = applyMedList([{ name: 'Methotrexate', dose: '15 mg' }]);
+    const untouched = state.meds[0].dose === '10 mg' && ch[0] && ch[0].pending === true;
+    state.visitNotes.push({ id: 'rec_q', date: todayStr(), doctor: 'Test', note: '', seen: false, undone: false, changes: ch });
+    const again = applyMedList([{ name: 'Methotrexate', dose: '15 mg' }]).length === 0;
+    acceptDoseChange('rec_q', 0); const accepted = state.meds[0].dose === '15 mg' && state.visitNotes[0].changes[0].applied === true;
+    state.meds[0].dose = '10 mg'; state.visitNotes = []; state.dismissedChanges = [];
+    const ch2 = applyMedList([{ name: 'Methotrexate', dose: '20 mg' }]); state.visitNotes.push({ id: 'rec_r', date: todayStr(), doctor: 'Test', note: '', seen: false, undone: false, changes: ch2 });
+    keepMyDose('rec_r', 0); const kept = state.meds[0].dose === '10 mg' && applyMedList([{ name: 'Methotrexate', dose: '20 mg' }]).length === 0;
+    state = JSON.parse(saved);
+    return { untouched, again, accepted, kept };
+  });
+  ok('record dose changes wait for OK: list untouched until accepted, no duplicates, Keep my dose remembered', Object.values(dz).every(Boolean), JSON.stringify(dz));
 
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();

@@ -1,0 +1,20 @@
+# Free Supabase projects can be paused after a week with no activity.
+# This pings the database's public API once a day so Beyond Today never gets paused.
+# It uses only the public (anon) key, which is already in the app's code.
+name: Keep Supabase awake
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "https://xebaboioiydakvjbqvhq.supabase.co/rest/v1/rpc/username_available" \
+            -H "apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhlYmFib2lvaXlkYWt2amJxdmhxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2MzA1ODksImV4cCI6MjEwNDIwNjU4OX0.FAQR9v748qziV3SvnYDb0g5M-mEm2zeG6rv6L9uKQUQ" \
+            -H "Content-Type: application/json" -d '{"uname":"keepalive-ping"}')
+          echo "Supabase answered: $code"
+          test "$code" = "200"
