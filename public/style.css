@@ -1495,8 +1495,11 @@ aside.sidebar,.sidebar{background:var(--paper-raised)!important;border-right:1px
 .desk-nav{border-radius:14px!important;font-weight:600!important}
 .desk-nav.active{background:var(--juniper-light)!important;color:var(--juniper-deep)!important;box-shadow:none!important;border:0!important}
 [data-theme="light"] .desk-nav.active{color:var(--juniper)!important}
-@media (min-width:900px){
+@media (min-width:600px){
   #view-home.active{display:block!important;max-width:760px;margin:0 auto}
   #view-home.active > *{max-width:none!important;width:auto!important}
   #view-home .ribbon .day{height:120px}
 }
+
+.bk-btns{flex-wrap:wrap}
+#demoBanner a{display:inline-block;padding:4px 2px;min-height:24px;line-height:16px}
