@@ -11,7 +11,7 @@ let pass = 0, fail = 0;
 const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + name); } else { fail++; console.log('  FAIL ' + name + (extra ? ' -> ' + extra : '')); } };
 
 const VIEWS = ['home', 'log', 'fitness', 'trends', 'insights', 'appointments', 'report', 'library'];
-const PANES = ['hub', 'reminders', 'general', 'security', 'data', 'manage', 'help', 'info', 'medid', 'family'];
+const PANES = ['hub', 'reminders', 'general', 'security', 'data', 'manage', 'help', 'info', 'medid', 'family', 'features'];
 // words on buttons we never press in the fuzz pass (they end the session, delete, leave or open the outside world)
 const SKIP = /delete|remove|erase|reset|sign out|log out|exit demo|migraine demo|close account|disconnect|revoke|withdraw|clear|print|download|save now|back up|export|share|copy|call|911|988|send|connect|upload|choose file|import|restore|install|feedback|take a photo|scan/i;
 

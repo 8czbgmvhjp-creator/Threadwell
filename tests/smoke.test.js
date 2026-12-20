@@ -495,6 +495,39 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
   });
   ok('family profiles: add, switch keeps each person\'s data apart, banner shows who, back to me restores, bad data cleaned', Object.values(fam).every(Boolean), JSON.stringify(fam));
 
+  const sm = await page.evaluate(() => {
+    const saved = JSON.stringify(state);
+    const fresh = emptyState(); const newSimple = Object.values(fresh.features).every(v => v === false);
+    const oldUser = sanitizeState({ conditions: [], meds: [], logs: {} }); const oldAllOn = !oldUser.features;
+    state = oldUser; const allOn = FEATURES.every(f => featOn(f.k));
+    state = sanitizeState(Object.assign(JSON.parse(saved), { features: { food: false, body: 'yes', junk: true } }));
+    const cleaned = state.features.food === false && !('body' in state.features) && !('junk' in state.features) && featOn('body');
+    render(); switchView('log');
+    const foodHidden = getComputedStyle(document.querySelector('#view-log [data-feat~="food"]')).display === 'none';
+    setAllFeatures(false); render();
+    const bodyHidden = getComputedStyle(document.getElementById('bodyMapCard')).display === 'none';
+    const navHidden = getComputedStyle(document.querySelector('.desk-nav[data-view="fitness"]')).display === 'none';
+    switchView('fitness'); applyFeatures(); const bounced = document.body.dataset.view === 'home';
+    toggleFeature('body'); const bodyBack = getComputedStyle(document.getElementById('bodyMapCard')).display !== 'none';
+    openSettings(); showSetPane('features'); const switches = document.querySelectorAll('#featList [role="switch"]').length === FEATURES.length;
+    closeAccount(); state = JSON.parse(saved); render();
+    return { newSimple, oldAllOn, allOn, cleaned, foodHidden, bodyHidden, navHidden, bounced, bodyBack, switches };
+  });
+  ok('simple mode: new accounts start simple, older accounts keep everything, switches hide tools everywhere, bad values cleaned', Object.values(sm).every(Boolean), JSON.stringify(sm));
+  const jt = await page.evaluate(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    startJudgeTour(); await wait(300);
+    const seen = [];
+    for(let i = 0; i < JUDGE_STEPS.length; i++){
+      seen.push(!!document.querySelector('.jt-hl') || JUDGE_STEPS[i].sel === null);
+      const n = document.getElementById('jtNext'); if(n) n.click(); await wait(350);
+    }
+    const last = /Safe by design/.test(document.getElementById('judgeTour').textContent);
+    document.querySelector('#judgeTour .primary').click(); await wait(200);
+    return { steps: seen.every(Boolean), last, closed: !document.getElementById('judgeTour') && !document.querySelector('.jt-hl'), home: document.body.dataset.view === 'home' };
+  });
+  ok('judge tour: every step highlights its part of the app, ends on the summary, and cleans up', Object.values(jt).every(Boolean), JSON.stringify(jt));
+
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

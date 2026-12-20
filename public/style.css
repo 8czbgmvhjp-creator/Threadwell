@@ -1503,3 +1503,26 @@ aside.sidebar,.sidebar{background:var(--paper-raised)!important;border-right:1px
 
 .bk-btns{flex-wrap:wrap}
 #demoBanner a{display:inline-block;padding:4px 2px;min-height:24px;line-height:16px}
+/* simple mode: a switched-off tool disappears everywhere it appears */
+body.nf-food [data-feat~="food"],body.nf-body [data-feat~="body"],body.nf-details [data-feat~="details"],body.nf-patterns [data-feat~="patterns"],
+body.nf-ai [data-feat~="ai"],body.nf-records [data-feat~="records"],body.nf-family [data-feat~="family"],body.nf-library [data-feat~="library"]{display:none!important}
+.feat-row{align-items:flex-start;gap:14px;padding:12px 0}
+.feat-row span{display:flex;flex-direction:column;gap:2px;flex:1}
+.feat-row small{color:var(--ink-soft);font-size:14px;line-height:1.4}
+.feat-mode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 8px}
+/* judge tour */
+.jt-hl{position:relative;z-index:60;box-shadow:0 0 0 4px var(--juniper),0 0 0 9999px rgba(10,10,30,.55)!important;border-radius:var(--r-card)}
+#judgeTour{position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));width:min(440px,calc(100% - 24px));z-index:3000;background:var(--paper-raised);color:var(--ink);border:1px solid var(--line);border-radius:24px;padding:16px 18px 14px;box-shadow:0 24px 60px -20px rgba(0,0,0,.6)}
+#judgeTour h2{font-size:21px!important;margin:6px 0 6px!important}
+#judgeTour p{margin:0 0 14px;font-size:15.5px;line-height:1.5;color:var(--ink-soft)}
+.jt-top{display:flex;justify-content:space-between;align-items:center}
+.jt-count{font-size:13px;font-weight:600;color:var(--ink-faint)}
+.jt-x{background:none!important;border:0!important;font-size:24px;line-height:1;color:var(--ink-soft);width:36px;height:36px;border-radius:12px}
+.jt-bar{height:4px;background:var(--paper-sunk);border-radius:4px;overflow:hidden;margin-top:6px}
+.jt-bar i{display:block;height:100%;background:var(--juniper);transition:width .25s}
+.jt-btns{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+.jt-btns button{margin:0!important}
+@media (prefers-reduced-motion:reduce){.jt-bar i{transition:none}}
+#pane-features.jt-hl{padding:12px 14px}
+html body .toggle:not(.on){background:var(--line)!important}
+html body .toggle.on{background:var(--juniper)!important}
