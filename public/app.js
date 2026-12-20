@@ -293,7 +293,7 @@ async function completeLogin(username){
   if(!isDemo()) supabaseClient.rpc('touch_activity').then(()=>{},()=>{}); // marks the account as active (used by the 2-year cleanup)
   applyHiddenCards();
   if(lsGet('threadwell-opens','home') === 'log') switchView('log');
-  if(!lsGet('threadwell-tour','')) setTimeout(showTour, 700);
+  if(!lsGet('threadwell-tour','') && window.__demoKind !== 'judge') setTimeout(showTour, 700);
   document.getElementById('authOverlay').classList.add('hidden');
   document.getElementById('app').style.display = 'flex';
   document.getElementById('whoami').textContent = (profile && profile.fullName) ? profile.fullName : currentUser;
@@ -4140,6 +4140,7 @@ function renderConditionLearning(){
     '<p class="learn-note">Educational information is not a diagnosis or personalized treatment plan. Discuss personal medical decisions with a qualified clinician.</p>';
 }
 function openLibraryForCondition(){
+  if(typeof featOn === 'function' && !featOn('library')){ state.features = Object.assign({}, state.features, { library: true }); scheduleAutosave(); applyFeatures(); }
   const cond = state.conditions.find(c => c.id === state.activeCondition) || state.conditions[0];
   switchView('library');
   const input=document.getElementById('conditionLibrarySearch');
@@ -4575,7 +4576,10 @@ persist = async function(){
   OFF.setStatus(navigator.onLine ? 'pending' : 'offline'); OFF.syncSoon(); return true;
 };
 loadUserState = async function(){
-  if(OFF.demo){ state = sanitizeState(window.__demoKind === 'autoimmune' ? buildAutoimmuneDemoState() : buildDemoState()); viewingDate = todayStr(); render(); return; }
+  if(OFF.demo){ const k = window.__demoKind; state = sanitizeState(k === 'autoimmune' || k === 'judge' ? buildAutoimmuneDemoState() : buildDemoState());
+    // demos show every tool, except the judge demo, which starts in simple mode with food on for the story
+    state.features = k === 'judge' ? Object.assign(SIMPLE_FEATURES(), { food: true }) : FEATURES.reduce((o, f) => (o[f.k] = true, o), {});
+    viewingDate = todayStr(); render(); if(k === 'judge') setTimeout(startJudgeTour, 900); return; }
   let isNew = false; const uid = currentUserId; let rec = null;
   if(OFF.ok){ try{ rec = await OFF.getRec(uid); }catch(e){} }
   if(rec && rec.state){ state = sanitizeState(OFF.clone(rec.state)); }
@@ -5762,12 +5766,12 @@ function buildDemoState(){
 async function enterDemo(){
   currentUserId = 'demo'; currentUser = 'Demo'; document.body.classList.add('demo');
   await completeLogin('Demo');
-  const b = document.createElement('div'); b.id = 'demoBanner'; b.innerHTML = 'Demo mode · sample data, nothing is saved · ' + (window.__demoKind === 'autoimmune' ? '<a href="' + location.pathname + '?demo=1">Migraine demo</a>' : '<a href="' + location.pathname + '?demo=autoimmune">Autoimmune demo</a>') + ' · <a href="' + location.pathname + '">Exit demo</a>'; document.body.prepend(b);
+  const b = document.createElement('div'); b.id = 'demoBanner'; b.innerHTML = 'Demo mode · sample data, nothing is saved · <a href="#" onclick="startJudgeTour();return false;">Take the tour</a> · ' + (window.__demoKind === 'general' ? '<a href="' + location.pathname + '?demo=autoimmune">Autoimmune demo</a>' : '<a href="' + location.pathname + '?demo=1">Migraine demo</a>') + ' · <a href="' + location.pathname + '">Exit demo</a>'; document.body.prepend(b);
 }
 
 /* ----- startup (works with no connection) ----- */
 bootstrap = async function(){
-  { const dq = new URLSearchParams(location.search).get('demo'); OFF.demo = dq === '1' || dq === 'autoimmune'; window.__demoKind = dq === 'autoimmune' ? 'autoimmune' : 'general'; }
+  { const dq = new URLSearchParams(location.search).get('demo'); OFF.demo = dq === '1' || dq === 'autoimmune' || dq === 'judge'; window.__demoKind = dq === 'autoimmune' ? 'autoimmune' : dq === 'judge' ? 'judge' : 'general'; }
   { const wq = new URLSearchParams(location.search).get('wearable'); if(wq){ window.__wearReturn = wq; try{ const u = new URL(location.href); u.searchParams.delete('wearable'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }catch(e){} } }
   { const mq = new URLSearchParams(location.search).get('mychart'); if(mq){ window.__mcReturn = mq; try{ const u = new URL(location.href); u.searchParams.delete('mychart'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }catch(e){} } }
   initTheme(); applyDisplaySize(); applyFont(); applyPrefs(); labelInputs();
@@ -6297,3 +6301,112 @@ function switchProfile(id){
   if(id !== 'me' && !state.conditions.length){ try{ closeAccount(); }catch(e){} openOnboarding(); }
 }
 { const _rnd = render; render = function(){ _rnd.apply(this, arguments); try{ renderProfBanner(); }catch(e){} }; }
+
+/* ---------- Simple mode: tools can be switched on or off (Settings > Features) ----------
+   state.features holds the switches. Accounts made before simple mode have no state.features,
+   so everything stays on for them; new accounts and family profiles start simple. */
+const FEATURES = [
+  { k: 'food', t: 'Food and exercise', d: 'Log meals and workouts, and see which foods line up with symptoms.' },
+  { k: 'body', t: 'Body map', d: 'Tap where it hurts on a body outline.' },
+  { k: 'details', t: 'Extra check-in details', d: 'Condition-specific measures, energy budget, rough moments and events.' },
+  { k: 'patterns', t: 'More patterns', d: 'Sleep, symptoms that show up together, weather, photo timeline and experiments.' },
+  { k: 'ai', t: 'AI helpers', d: 'Ask questions about your entries and read records with AI. You still agree before anything is sent.' },
+  { k: 'records', t: 'Health records', d: 'Connect patient portals like MyChart, VA or Medicare.' },
+  { k: 'family', t: 'Family profiles', d: 'Track for a child or parent under your login.' },
+  { k: 'library', t: 'Care library', d: 'Plain-language articles about your conditions.' },
+];
+const SIMPLE_FEATURES = () => FEATURES.reduce((o, f) => (o[f.k] = false, o), {});
+function featOn(k){ const f = state && state.features; return !f || f[k] !== false; }
+function applyFeatures(){
+  const b = document.body; if(!b) return;
+  FEATURES.forEach(f => b.classList.toggle('nf-' + f.k, !featOn(f.k)));
+  { const cv = b.dataset.view; if((cv === 'fitness' && !featOn('food')) || (cv === 'library' && !featOn('library'))) switchView('home'); }
+}
+function renderFeatures(){
+  const el = document.getElementById('featList'); if(!el) return;
+  el.innerHTML = FEATURES.map(f => '<div class="quiet-row feat-row"><span id="ftl-' + f.k + '"><b>' + escapeHtml(f.t) + '</b><small>' + escapeHtml(f.d) + '</small></span>'
+    + '<div class="toggle' + (featOn(f.k) ? ' on' : '') + '" role="switch" tabindex="0" aria-checked="' + featOn(f.k) + '" aria-labelledby="ftl-' + f.k + '" onclick="toggleFeature(\'' + f.k + '\')" onkeydown="if(event.key===\' \'||event.key===\'Enter\'){event.preventDefault();toggleFeature(\'' + f.k + '\')}"><span class="knob"></span></div></div>').join('');
+}
+function toggleFeature(k){
+  if(!FEATURES.some(f => f.k === k)) return;
+  const all = FEATURES.reduce((o, f) => (o[f.k] = featOn(f.k), o), {});
+  all[k] = !all[k]; state.features = all;
+  scheduleAutosave(); applyFeatures(); renderFeatures();
+  showToast((all[k] ? 'Turned on: ' : 'Turned off: ') + FEATURES.find(f => f.k === k).t);
+}
+function setAllFeatures(on){
+  state.features = FEATURES.reduce((o, f) => (o[f.k] = !!on, o), {});
+  scheduleAutosave(); applyFeatures(); renderFeatures();
+  showToast(on ? 'Every tool is on' : 'Simple mode is on');
+}
+{ // new accounts and new family profiles start simple
+  const _emptyBase = emptyState;
+  emptyState = function(){ const s = _emptyBase.apply(this, arguments); s.features = SIMPLE_FEATURES(); return s; };
+  const _sanFeat = sanitizeState;
+  sanitizeState = function(s){
+    const raw = s && s.features; const out = _sanFeat(s);
+    if(raw && typeof raw === 'object' && !Array.isArray(raw)){ const f = {}; FEATURES.forEach(x => { if(typeof raw[x.k] === 'boolean') f[x.k] = raw[x.k]; }); out.features = f; }
+    else delete out.features;
+    return out;
+  };
+  const _renderFeat = render;
+  render = function(){ const r = _renderFeat.apply(this, arguments); try{ applyFeatures(); }catch(e){} return r; };
+  if(SET_PANES.indexOf('features') < 0) SET_PANES.push('features');
+  const _ssp = showSetPane;
+  showSetPane = function(name){ _ssp.apply(this, arguments); if(name === 'features') renderFeatures(); };
+}
+
+/* ---------- Judge tour: a guided walk through the main story (?demo=judge, or "Take the tour" in any demo) ---------- */
+const JUDGE_STEPS = [
+  { view: 'home', sel: '#view-home .ribbon-wrap', t: 'Two weeks at a glance',
+    d: 'Every check-in colours a day: green is a good day, amber is mixed, red is a flare. Someone with a chronic condition can see how they have really been doing in one second, instead of trying to remember.' },
+  { view: 'log', sel: '#view-log .card', has: 'How are you today', t: 'A check-in takes about 10 seconds',
+    d: 'Tap pain, energy and mood. Symptoms, medicines and notes are optional, and everything saves by itself, even with no internet.' },
+  { view: 'trends', sel: '#view-trends [data-feat~="food"]', t: 'Patterns people miss',
+    d: 'Beyond Today lines up what you logged and points out patterns, like pain running higher the day after dairy. It describes your own data and never diagnoses.' },
+  { view: 'appointments', sel: '#visitQsCard', t: 'Questions for the next visit',
+    d: 'Jot questions down when you think of them, so nothing is forgotten in a short appointment. Medicines, appointments and visit notes live here too.' },
+  { view: 'report', sel: '#reportPrintArea', t: 'A one-page report for the doctor',
+    d: 'Averages, flare days, medicines taken and notes, written to be read in under a minute. Print it or share a private link that expires.' },
+  { settings: 'features', sel: '#pane-features', t: 'Simple first, more when you want it',
+    d: 'New users see only the essentials. Food tracking, a body map, health-record connections, AI helpers and family profiles are each one switch away.' },
+  { view: 'home', sel: null, t: 'Safe by design',
+    d: 'Only you can see your data. It works offline, makes nightly backups, passes accessibility checks in light and dark, needs you to agree before any AI use, and is for adults (18+). This is a demo with sample data, so feel free to tap around.' },
+];
+let jtI = 0;
+function startJudgeTour(){ jtI = 0; try{ document.getElementById('tourOverlay').classList.add('hidden'); }catch(e){} renderJudgeStep(); }
+function endJudgeTour(){
+  document.querySelectorAll('.jt-hl').forEach(e => e.classList.remove('jt-hl'));
+  const c = document.getElementById('judgeTour'); if(c) c.remove();
+  try{ closeAccount(); }catch(e){}
+  switchView('home');
+}
+function judgeStep(n){ jtI = Math.max(0, Math.min(JUDGE_STEPS.length - 1, jtI + n)); renderJudgeStep(); }
+function renderJudgeStep(){
+  const st = JUDGE_STEPS[jtI];
+  document.querySelectorAll('.jt-hl').forEach(e => e.classList.remove('jt-hl'));
+  if(st.settings){ openSettings().then(() => { showSetPane(st.settings); hl(); }); }
+  else { try{ closeAccount(); }catch(e){} if(st.view) switchView(st.view); hl(); }
+  function hl(){
+    if(!st.sel) return;
+    const t = [...document.querySelectorAll(st.sel)].find(e => e.getBoundingClientRect().height > 0 && (!st.has || e.textContent.indexOf(st.has) >= 0));
+    if(!t) return;
+    t.classList.add('jt-hl');
+    // put the top of the highlighted part just under the header, so the tour card never hides its heading
+    if(t.closest('.overlay')) t.scrollIntoView({ block: 'start' });
+    else { const hdr = document.querySelector('header.top'); const off = (hdr ? hdr.getBoundingClientRect().height : 70) + 24; window.scrollTo({ top: Math.max(0, t.getBoundingClientRect().top + window.scrollY - off), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  }
+  let c = document.getElementById('judgeTour');
+  if(!c){
+    c = document.createElement('div'); c.id = 'judgeTour'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Guided tour');
+    c.addEventListener('keydown', e => { if(e.key === 'Escape') endJudgeTour(); if(e.key === 'ArrowRight') judgeStep(1); if(e.key === 'ArrowLeft') judgeStep(-1); });
+    document.body.appendChild(c);
+  }
+  const last = jtI === JUDGE_STEPS.length - 1;
+  c.innerHTML = '<div class="jt-top"><span class="jt-count">' + (jtI + 1) + ' of ' + JUDGE_STEPS.length + '</span><button class="jt-x" onclick="endJudgeTour()" aria-label="End the tour">×</button></div>'
+    + '<div class="jt-bar" aria-hidden="true"><i style="width:' + Math.round((jtI + 1) / JUDGE_STEPS.length * 100) + '%"></i></div>'
+    + '<h2 id="jtTitle" aria-live="polite">' + escapeHtml(st.t) + '</h2><p>' + escapeHtml(st.d) + '</p>'
+    + '<div class="jt-btns">' + (jtI ? '<button class="ghost" onclick="judgeStep(-1)">Back</button>' : '<span></span>')
+    + (last ? '<button class="primary" onclick="endJudgeTour()">Explore on your own</button>' : '<button class="primary" id="jtNext" onclick="judgeStep(1)">Next</button>') + '</div>';
+  const f = c.querySelector('.primary'); if(f) setTimeout(() => f.focus({ preventScroll: true }), 50);
+}
