@@ -1526,3 +1526,8 @@ body.nf-ai [data-feat~="ai"],body.nf-records [data-feat~="records"],body.nf-fami
 #pane-features.jt-hl{padding:12px 14px}
 html body .toggle:not(.on){background:var(--line)!important}
 html body .toggle.on{background:var(--juniper)!important}
+.sleep-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px}
+.sleep-row small{font-weight:500;color:var(--ink-faint);font-size:13px;margin-left:4px}
+.sleep-step{display:flex;align-items:center;gap:10px}
+.sleep-step b{font-family:var(--display);font-size:22px;min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
+.sleep-step button{width:44px;height:44px;border-radius:14px;border:1.5px solid var(--line);background:transparent;color:var(--ink);font-size:22px;font-weight:600}

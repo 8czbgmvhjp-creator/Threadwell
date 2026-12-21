@@ -528,6 +528,19 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
   });
   ok('judge tour: every step highlights its part of the app, ends on the summary, and cleans up', Object.values(jt).every(Boolean), JSON.stringify(jt));
 
+  const slp = await page.evaluate(() => {
+    const saved = JSON.stringify(state); const t = todayStr();
+    const gone = !document.getElementById('sleepBox') && !document.querySelector('#view-trends #sleepChart');
+    switchView('log'); viewingDate = t; const l = ensureLog(t); delete l.sleep; l.sleepLogged = false; renderLogSummary();
+    const row = document.querySelector('#logSummary .sleep-row'); const empty = row && /–/.test(row.textContent);
+    logSleepStep(0.5); const first = state.logs[t].sleep === 7;
+    logSleepStep(0.5); logSleepStep(0.5); const up = state.logs[t].sleep === 8 && /8 h/.test(document.querySelector('#logSummary .sleep-row').textContent);
+    switchView('trends'); renderTrends(); switchView('log');
+    state = JSON.parse(saved); render();
+    return { gone, empty, first, up };
+  });
+  ok('sleep: logged on Check in with + and −, no separate sleep box on Trends', Object.values(slp).every(Boolean), JSON.stringify(slp));
+
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

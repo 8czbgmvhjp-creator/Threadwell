@@ -821,6 +821,7 @@ function computeSleepHours(bed, wake){
   return Math.round(mins/60*10)/10;
 }
 function renderSleepCard(){
+  if(!document.getElementById('sleepCard')) return; // sleep is entered on Check in now
   const log = currentLog();
   const q = log.sleepQuality;
   const pct = q === null ? 50 : (q/10*100).toFixed(0);
@@ -1781,7 +1782,7 @@ const HELP_KB = [
   {k:['add medication','add med','new medication','medication','medications','medicine','pill','reminder','reminders'], a:"On the Log tab, the Reminders card lets you type a medication name, pick a time of day, and tap Add. To mark a dose as taken, tap its check circle on Home or in Log.", go:['Open Log',{t:'view',v:'log'}]},
   {k:['taken','took my','mark dose','check off'], a:"On Home, under Today's medications, tap the circle next to the medication.", go:['Go to Home',{t:'view',v:'home'}]},
   {k:['trigger','triggers','stress','caffeine','cause'], a:"On the Log tab, tap anything under Possible triggers that applied today. After several days, patterns appear on Trends under Possible triggers.", go:['Open Log',{t:'view',v:'log'}]},
-  {k:['sleep','slept','hours'], a:"Sleep has its own box on the Trends tab: enter bedtime, wake time, quality and whether you woke up during the night, with the chart right below.", go:['Open Trends',{t:'view',v:'trends'}]},
+  {k:['sleep','slept','hours'], a:"Log how long you slept on Check in, under the mood faces: tap + or −. A watch or Apple Health can fill it in for you. Your visit report shows your average sleep.", go:['Open Check in',{t:'view',v:'log'}]},
   {k:['note','notes','photo','photos','picture','journal'], a:"On the Log tab, the Notes & photos card lets you write a note and attach up to 3 photos per day.", go:['Open Log',{t:'view',v:'log'}]},
   {k:['past day','yesterday','another day','edit day','earlier','previous day','calendar'], a:"Tap any day on the Trends calendar, or on the week strip on Home, to open that day in the Log tab and edit it.", go:['Open Trends',{t:'view',v:'trends'}]},
   {k:['chart','charts','graph','trend','trends','range','30 days','90 days','7 days'], a:"The Trends tab has the charts, a calendar shaded by pain, and 7 / 14 / 30 / 90-day buttons at the top.", go:['Open Trends',{t:'view',v:'trends'}]},
@@ -5524,7 +5525,20 @@ function renderLogSummary(){
     '<div class="sum-top"><span class="sum-streak">' + stLine + '</span><small style="color:var(--ink-soft)">' + n + ' of ' + items.length + ' logged</small></div>' +
     '<div class="sum-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
     '<div class="sum-items">' + items.map(x => '<span class="' + (x[1] ? 'done' : '') + '">' + (x[1] ? '✓ ' : '') + x[0] + '</span>').join('') + '</div>' +
-    faces + meds + (isToday ? refillHtml() : '');
+    faces + sleepStepHtml(log) + meds + (isToday ? refillHtml() : '');
+}
+// Hours slept, on the check-in card (optional). Watch or Health imports fill it in too.
+function sleepStepHtml(log){
+  const sl = log && hasSleep(log) ? Math.round(log.sleep * 2) / 2 : null;
+  return '<div class="q-row sleep-row"><div class="q-label">Sleep last night <small>optional</small></div><div class="sleep-step">'
+    + '<button type="button" onclick="logSleepStep(-0.5)" aria-label="Less sleep">−</button>'
+    + '<b aria-live="polite">' + (sl === null ? '–' : sl + ' h') + '</b>'
+    + '<button type="button" onclick="logSleepStep(0.5)" aria-label="More sleep">+</button></div></div>';
+}
+function logSleepStep(d){
+  const log = ensureLog(viewingDate); const cur = hasSleep(log) ? log.sleep : 7;
+  log.sleep = Math.max(0, Math.min(16, cur + (hasSleep(log) ? d : 0))); log.sleepLogged = true; delete log.sleepSource;
+  scheduleAutosave(); renderLogSummary(); try{ renderQuick(); renderHomeExtras(); }catch(e){}
 }
 let _celebratedMem = '';
 function checkStreakCelebration(){
