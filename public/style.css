@@ -1531,3 +1531,11 @@ html body .toggle.on{background:var(--juniper)!important}
 .sleep-step{display:flex;align-items:center;gap:10px}
 .sleep-step b{font-family:var(--display);font-size:22px;min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
 .sleep-step button{width:44px;height:44px;border-radius:14px;border:1.5px solid var(--line);background:transparent;color:var(--ink);font-size:22px;font-weight:600}
+.sleep-row{flex-wrap:wrap}
+.sleep-auto{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;text-align:right}
+.sleep-auto b{font-family:var(--display);font-size:20px}
+.sleep-auto span{color:var(--ink-soft);font-size:14px}
+.link-btn{background:none!important;border:0!important;color:var(--juniper)!important;font-weight:700;font-size:14px;padding:8px 4px;min-height:36px;cursor:pointer}
+.sleep-row{flex-direction:column;align-items:stretch;gap:8px}
+.sleep-auto{justify-content:flex-start;text-align:left;gap:6px 12px}
+.sleep-step{justify-content:flex-start}

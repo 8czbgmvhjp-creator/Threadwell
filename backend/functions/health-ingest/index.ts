@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // Receives data from outside the app with a personal token (Bearer mct_...), not a login session:
-//  - daily Apple Health numbers from an iPhone Shortcut ({ date, steps, rhr, hrv, workout_minutes } or { days: [...] })
+//  - daily Apple Health numbers from an iPhone Shortcut ({ date, steps, rhr, hrv, workout_minutes, sleep } or { days: [...] })
 //  - quick check-ins from an Apple Watch Shortcut or an Android / Wear OS notification button
 //    ({ log: { date, pain, energy, mood, symptom, note, meds_slot } } or { logs: [...] })
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -19,6 +19,17 @@ function okDate(s: unknown): string | null {
   return isFinite(t) && t <= now + 36 * 3600e3 && t >= now - 120 * 86400e3 ? date : null;
 }
 
+// Sleep from Apple Health (Apple Watch). Shortcuts may send hours, minutes or seconds, sometimes with a unit
+// word ("7.5 hr"), so the size of the number decides the unit: over 1440 is seconds, over 24 is minutes.
+function sleepHours(d: any): number | null {
+  const pick = (v: unknown) => { const m = /-?\d+(?:\.\d+)?/.exec(String(v ?? "").replace(/,/g, "")); return m ? Number(m[0]) : NaN; };
+  let h = NaN;
+  if (d.sleep_hours !== undefined && d.sleep_hours !== "") h = pick(d.sleep_hours);
+  else if (d.sleep_minutes !== undefined && d.sleep_minutes !== "") h = pick(d.sleep_minutes) / 60;
+  else if (d.sleep !== undefined && d.sleep !== "") { const v = pick(d.sleep); h = v > 1440 ? v / 3600 : v > 24 ? v / 60 : v; }
+  return isFinite(h) && h >= 0.5 && h <= 20 ? Math.round(h * 100) / 100 : null;
+}
+
 function cleanDay(d: any): Record<string, unknown> | null {
   if (!d || typeof d !== "object") return null;
   const date = okDate(d.date); if (!date) return null;
@@ -27,6 +38,7 @@ function cleanDay(d: any): Record<string, unknown> | null {
   const rhr = num(d.rhr, 25, 220); if (rhr !== null) out.rhr = Math.round(rhr);
   const hrv = num(d.hrv, 1, 400); if (hrv !== null) out.hrv = Math.round(hrv);
   const wm = num(d.workout_minutes, 1, 1440); if (wm !== null) out.workout_minutes = Math.round(wm);
+  const sh = sleepHours(d); if (sh !== null) out.sleep_hours = sh;
   if (Array.isArray(d.workouts)) {
     const w = d.workouts.slice(0, 10).map((x: any) => ({ type: String(x?.type || "Workout").slice(0, 30), minutes: num(x?.minutes, 1, 1440) })).filter((x: any) => x.minutes !== null);
     if (w.length) out.workouts = w;
@@ -72,7 +84,7 @@ Deno.serve(async (req) => {
     const daysIn = logsIn.length ? (Array.isArray(body?.days) ? body.days.slice(0, 14) : [])
       : (Array.isArray(body?.days) ? body.days.slice(0, 14) : [body]);
     const days = daysIn.map(cleanDay).filter(Boolean);
-    if (!days.length && !logs.length) return json({ error: "No valid data. Send date (YYYY-MM-DD) and steps, rhr, hrv or workout_minutes, or a log with pain, energy, mood, symptom or note." }, 400);
+    if (!days.length && !logs.length) return json({ error: "No valid data. Send date (YYYY-MM-DD) and steps, rhr, hrv, workout_minutes or sleep, or a log with pain, energy, mood, symptom or note." }, 400);
 
     const { count } = await db.from("health_inbox").select("id", { count: "exact", head: true }).eq("user_id", uid);
     if ((count ?? 0) >= 300) return json({ error: "Open Beyond Today to catch up first" }, 429);
