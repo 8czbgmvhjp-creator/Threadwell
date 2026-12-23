@@ -528,6 +528,25 @@ const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ok   ' + 
   });
   ok('judge tour: every step highlights its part of the app, ends on the summary, and cleans up', Object.values(jt).every(Boolean), JSON.stringify(jt));
 
+  const slp = await page.evaluate(() => {
+    const saved = JSON.stringify(state); const t = todayStr(), txt = () => document.querySelector('#logSummary .sleep-row').textContent;
+    const gone = !document.getElementById('sleepBox') && !document.querySelector('#view-trends #sleepChart');
+    switchView('log'); viewingDate = t; Object.values(state.logs).forEach(l => delete l.sleepSource);
+    const l = ensureLog(t); delete l.sleep; l.sleepLogged = false; renderLogSummary();
+    const offersBoth = /Not synced yet/.test(txt()) && /Enter by hand/.test(txt()) && /Sync from Apple Watch/.test(txt());
+    applyHealthDays([{ date: t, sleep_hours: 7.4 }]); renderLogSummary();
+    const fromWatch = state.logs[t].sleepSource === 'device' && /7 h 15 min|7 h 30 min/.test(txt()) && /From your watch/.test(txt());
+    applyHealthDays([{ date: t, sleep_hours: 6.5 }]); const refreshed = state.logs[t].sleep === 6.5;
+    sleepManualOpen = true; renderLogSummary(); logSleepStep(0.5); const manual = state.logs[t].sleep === 7 && !state.logs[t].sleepSource;
+    applyHealthDays([{ date: t, sleep_hours: 9 }]); const kept = state.logs[t].sleep === 7;
+    const y = addDays(t, -1); const ly = ensureLog(y); ly.sleepSource = 'device'; ly.sleep = 7; ly.sleepLogged = true;
+    viewingDate = addDays(t, -2); const l2 = ensureLog(viewingDate); delete l2.sleep; l2.sleepLogged = false; delete l2.sleepSource; renderLogSummary();
+    const waiting = /Waiting for your watch/.test(txt());
+    viewingDate = t; state = JSON.parse(saved); render();
+    return { gone, offersBoth, fromWatch, refreshed, manual, kept, waiting };
+  });
+  ok('sleep: fills in from the watch, refreshes, a typed number is never overwritten, hand entry is the fallback; no Sleep box on Trends', Object.values(slp).every(Boolean), JSON.stringify(slp));
+
   ok('no JavaScript errors during the whole run', errors.length === 0, errors.join(' | '));
   await browser.close(); server.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
