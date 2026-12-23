@@ -821,6 +821,7 @@ function computeSleepHours(bed, wake){
   return Math.round(mins/60*10)/10;
 }
 function renderSleepCard(){
+  if(!document.getElementById('sleepCard')) return; // sleep is entered on Check in now
   const log = currentLog();
   const q = log.sleepQuality;
   const pct = q === null ? 50 : (q/10*100).toFixed(0);
@@ -1781,7 +1782,7 @@ const HELP_KB = [
   {k:['add medication','add med','new medication','medication','medications','medicine','pill','reminder','reminders'], a:"On the Log tab, the Reminders card lets you type a medication name, pick a time of day, and tap Add. To mark a dose as taken, tap its check circle on Home or in Log.", go:['Open Log',{t:'view',v:'log'}]},
   {k:['taken','took my','mark dose','check off'], a:"On Home, under Today's medications, tap the circle next to the medication.", go:['Go to Home',{t:'view',v:'home'}]},
   {k:['trigger','triggers','stress','caffeine','cause'], a:"On the Log tab, tap anything under Possible triggers that applied today. After several days, patterns appear on Trends under Possible triggers.", go:['Open Log',{t:'view',v:'log'}]},
-  {k:['sleep','slept','hours'], a:"Sleep has its own box on the Trends tab: enter bedtime, wake time, quality and whether you woke up during the night, with the chart right below.", go:['Open Trends',{t:'view',v:'trends'}]},
+  {k:['sleep','slept','hours'], a:"Sleep fills in by itself from your Apple Watch once automatic Apple Health sync is set up (Settings, Your data). It shows on Check in under the mood faces, and you can tap Enter by hand or Change to type it yourself. Your visit report shows your average sleep.", go:['Open Check in',{t:'view',v:'log'}]},
   {k:['note','notes','photo','photos','picture','journal'], a:"On the Log tab, the Notes & photos card lets you write a note and attach up to 3 photos per day.", go:['Open Log',{t:'view',v:'log'}]},
   {k:['past day','yesterday','another day','edit day','earlier','previous day','calendar'], a:"Tap any day on the Trends calendar, or on the week strip on Home, to open that day in the Log tab and edit it.", go:['Open Trends',{t:'view',v:'trends'}]},
   {k:['chart','charts','graph','trend','trends','range','30 days','90 days','7 days'], a:"The Trends tab has the charts, a calendar shaded by pain, and 7 / 14 / 30 / 90-day buttons at the top.", go:['Open Trends',{t:'view',v:'trends'}]},
@@ -4579,6 +4580,8 @@ loadUserState = async function(){
   if(OFF.demo){ const k = window.__demoKind; state = sanitizeState(k === 'autoimmune' || k === 'judge' ? buildAutoimmuneDemoState() : buildDemoState());
     // demos show every tool, except the judge demo, which starts in simple mode with food on for the story
     state.features = k === 'judge' ? Object.assign(SIMPLE_FEATURES(), { food: true }) : FEATURES.reduce((o, f) => (o[f.k] = true, o), {});
+    // the demo person wears a watch, so their sleep shows as arriving from it
+    Object.values(state.logs || {}).forEach(l => { if(l && hasSleep(l)) l.sleepSource = 'device'; });
     viewingDate = todayStr(); render(); if(k === 'judge') setTimeout(startJudgeTour, 900); return; }
   let isNew = false; const uid = currentUserId; let rec = null;
   if(OFF.ok){ try{ rec = await OFF.getRec(uid); }catch(e){} }
@@ -5280,8 +5283,9 @@ async function renderAhAuto(token){
       '<ol class="plain-list" style="margin-top:12px;">' +
       '<li>On your iPhone open <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Time of Day</b>. Pick about 11:30 PM, Daily, and <b>Run Immediately</b>. Choose <b>Create New Shortcut</b>.</li>' +
       '<li>Add <b>Find Health Samples</b> (type Steps, Start Date is today), then <b>Calculate Statistics</b> (Sum). Do the same for <b>Resting Heart Rate</b> (Average), <b>Heart Rate Variability</b> (Average) and <b>Workouts</b> (Sum of Duration in minutes).</li>' +
+      '<li>For sleep from your Apple Watch: add <b>Find Health Samples</b> (type <b>Sleep Analysis</b>, End Date is today, Value is not <b>In Bed</b> and is not <b>Awake</b>), then <b>Calculate Statistics</b> (Sum). Hours, minutes or seconds all work.</li>' +
       '<li>Add <b>Format Date</b> on Current Date with a Custom format <b>yyyy-MM-dd</b>.</li>' +
-      '<li>Add <b>Get Contents of URL</b>. URL: the address above. Method: <b>POST</b>. Header: <b>Authorization</b> = the "Bearer …" value. Request Body: <b>JSON</b> with these fields: <b>date</b> (the formatted date), <b>steps</b>, <b>rhr</b>, <b>hrv</b>, <b>workout_minutes</b> (the four results). Leave out any you do not have.</li>' +
+      '<li>Add <b>Get Contents of URL</b>. URL: the address above. Method: <b>POST</b>. Header: <b>Authorization</b> = the "Bearer …" value. Request Body: <b>JSON</b> with these fields: <b>date</b> (the formatted date), <b>steps</b>, <b>rhr</b>, <b>hrv</b>, <b>workout_minutes</b> and <b>sleep</b> (the results). Leave out any you do not have.</li>' +
       '<li>Run the shortcut once by hand and allow Health access when asked. Then open this app. The numbers appear on their own.</li></ol>' +
       '<p class="note-hint">Menu names can differ a little between iOS versions. Treat your token like a password: anyone who has it can add numbers to your account. Make a new token if it leaks.</p>';
   }
@@ -5309,7 +5313,7 @@ function applyHealthDays(days){
     if(ok(d.steps, 0, 200000)){ l.measures.steps = Math.round(d.steps); ch = true; }
     if(ok(d.rhr, 25, 220) && l.measures.hr === undefined){ l.measures.hr = Math.round(d.rhr); ch = true; }
     if(ok(d.hrv, 1, 400) && l.measures.hrv === undefined){ l.measures.hrv = Math.round(d.hrv); ch = true; }
-    if(ok(d.sleep_hours, 0.5, 20) && l.sleepLogged === false){ l.sleep = Math.round(d.sleep_hours * 2) / 2; l.sleepLogged = true; l.sleepSource = 'device'; ch = true; }
+    if(ok(d.sleep_hours, 0.5, 20) && (!l.sleepLogged || l.sleepSource === 'device')){ l.sleep = Math.round(d.sleep_hours * 4) / 4; l.sleepLogged = true; l.sleepSource = 'device'; ch = true; }
     const put = (id, type, min) => { if(!ok(min, 1, 1440)) return; state.activities = state.activities.filter(a => a.id !== id); state.activities.push({ id, date: d.date, type: String(type || 'Workout').slice(0, 30), min: Math.round(min), effort: HK_EFFORT[type] || 5 }); ch = true; };
     if(Array.isArray(d.workouts) && d.workouts.length) d.workouts.slice(0, 10).forEach((w, i) => put('ahs_' + d.date + '_' + i, w && w.type, w && w.minutes));
     else put('ahs_' + d.date, 'Workout', d.workout_minutes);
@@ -5504,8 +5508,10 @@ function streakNow(){
   for(; i < 800; i++){ if(gateLog(state.logs[addDays(today, -i)])) n++; else break; }
   return n;
 }
+let _sleepDay = '';
 function renderLogSummary(){
   const el = document.getElementById('logSummary'); if(!el) return;
+  if(_sleepDay !== viewingDate){ _sleepDay = viewingDate; sleepManualOpen = false; }
   const ds = viewingDate, log = state.logs[ds], isToday = ds === todayStr();
   const done = k => !!(log && (log.touched === undefined || log.touched[k]));
   const taken = (log && log.medsOn) || [], medsAll = state.meds.length;
@@ -5524,8 +5530,32 @@ function renderLogSummary(){
     '<div class="sum-top"><span class="sum-streak">' + stLine + '</span><small style="color:var(--ink-soft)">' + n + ' of ' + items.length + ' logged</small></div>' +
     '<div class="sum-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
     '<div class="sum-items">' + items.map(x => '<span class="' + (x[1] ? 'done' : '') + '">' + (x[1] ? '✓ ' : '') + x[0] + '</span>').join('') + '</div>' +
-    faces + meds + (isToday ? refillHtml() : '');
+    faces + sleepStepHtml(log) + meds + (isToday ? refillHtml() : '');
 }
+// Sleep on the check-in card. It is meant to arrive by itself from an Apple Watch (through Apple Health)
+// or another watch; typing it in is the fallback. A number typed by hand is never overwritten by a device.
+let sleepManualOpen = false;
+function fmtSleep(h){ const m = Math.round(h * 60); return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); }
+function watchSleepRecently(){ for(let i = 0; i < 10; i++){ const l = state.logs[addDays(todayStr(), -i)]; if(l && l.sleepSource === 'device') return true; } return false; }
+function sleepStepHtml(log){
+  const has = log && hasSleep(log), dev = has && log.sleepSource === 'device';
+  const step = '<div class="sleep-step"><button type="button" onclick="logSleepStep(-0.5)" aria-label="Less sleep">−</button>'
+    + '<b aria-live="polite">' + (has ? Math.round(log.sleep * 2) / 2 + ' h' : '–') + '</b>'
+    + '<button type="button" onclick="logSleepStep(0.5)" aria-label="More sleep">+</button></div>';
+  let body;
+  if(dev && !sleepManualOpen) body = '<div class="sleep-auto"><b>' + fmtSleep(log.sleep) + '</b><span>From your watch</span><button type="button" class="link-btn" onclick="sleepManualOpen=true;renderLogSummary()">Change</button></div>';
+  else if(has || sleepManualOpen) body = step;
+  else body = '<div class="sleep-auto"><span>' + (watchSleepRecently() ? 'Waiting for your watch. It usually arrives tonight.' : 'Not synced yet') + '</span>'
+    + (watchSleepRecently() ? '' : '<button type="button" class="link-btn" onclick="openSleepSync()">Sync from Apple Watch</button>')
+    + '<button type="button" class="link-btn" onclick="sleepManualOpen=true;renderLogSummary()">Enter by hand</button></div>';
+  return '<div class="q-row sleep-row"><div class="q-label">Sleep last night</div>' + body + '</div>';
+}
+function logSleepStep(d){
+  const log = ensureLog(viewingDate); const had = hasSleep(log); const cur = had ? log.sleep : 7;
+  log.sleep = Math.max(0, Math.min(16, Math.round((cur + (had ? d : 0)) * 2) / 2)); log.sleepLogged = true; delete log.sleepSource;
+  sleepManualOpen = true; scheduleAutosave(); renderLogSummary(); try{ renderQuick(); renderHomeExtras(); }catch(e){}
+}
+function openSleepSync(){ openSettings().then(() => { showSetPane('data'); const b = document.getElementById('ahAutoBox'); if(b) b.scrollIntoView({ block: 'center' }); }); }
 let _celebratedMem = '';
 function checkStreakCelebration(){
   const today = todayStr();
