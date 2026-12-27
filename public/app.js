@@ -6371,7 +6371,7 @@ const JUDGE_STEPS = [
   { settings: 'features', sel: '#pane-features', t: 'Simple first, more when you want it',
     d: 'New users see only the essentials. Food tracking, a body map, health-record connections, AI helpers and family profiles are each one switch away.' },
   { view: 'home', sel: null, t: 'Safe by design',
-    d: 'Only you can see your data. It works offline, makes nightly backups, passes accessibility checks in light and dark, needs you to agree before any AI use, and is for adults (18+). This is a demo with sample data, so feel free to tap around.' },
+    d: 'Other users can\'t see your data. It works offline, makes nightly backups, passes accessibility checks in light and dark, needs you to agree before any AI use, and is for adults (18+). This is a demo with sample data, so feel free to tap around.' },
 ];
 let jtI = 0;
 function startJudgeTour(){ jtI = 0; try{ document.getElementById('tourOverlay').classList.add('hidden'); }catch(e){} renderJudgeStep(); }
