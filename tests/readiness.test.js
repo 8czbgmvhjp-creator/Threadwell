@@ -177,6 +177,27 @@ const BROKEN = /\bNaN\b|\bundefined\b|\[object [A-Za-z]+\]|(^|\s)null(\s|$)|Infi
   ok(`first load is ${total} KB before compression (budget 1,200 KB)`, total < 1200);
   ok('fonts are self-hosted (no Google Fonts request)', !/fonts\.googleapis/.test(fs.readFileSync(path.join(root, 'index.html'), 'utf8') + fs.readFileSync(path.join(root, 'style.css'), 'utf8')));
 
+  // 6. Privacy: no ad trackers, legal text in sync, PDF reader loads under the page's security rules
+  console.log('Privacy and trackers');
+  const TRACKERS = /facebook\.net|connect\.facebook|fbevents|google-analytics|googletagmanager|\bgtag\(|doubleclick|hotjar|segment\.(io|com)|mixpanel|amplitude|clarity\.ms|tiktok\.com\/i18n\/pixel|analytics\.tiktok|snap\.licdn|static\.ads-twitter|sentry\.io|fullstory|heap(analytics)?\.|cloudflareinsights|posthog/;
+  const served = ['index.html', 'app.js', 'sw.js', 'terms.html', 'docs.html', '_headers'].map(f => [f, fs.readFileSync(path.join(root, f), 'utf8')]);
+  const hits = served.filter(([, t]) => TRACKERS.test(t)).map(([f, t]) => f + ': ' + t.match(TRACKERS)[0]);
+  ok('no ad or analytics trackers anywhere in the app', !hits.length, hits.join(' | '));
+  const csp = (fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/Content-Security-Policy" content="([^"]+)"/) || [])[1] || '';
+  const hosts = (csp.match(/https:\/\/[^\s;]+/g) || []).filter(h => !/xebaboioiydakvjbqvhq\.supabase\.co|api\.pwnedpasswords\.com|api\.open-meteo\.com|cdn\.jsdelivr\.net/.test(h));
+  ok('the page may only talk to the services the privacy policy lists', !hosts.length, hosts.join(' '));
+  {
+    const page = fs.readFileSync(path.join(root, 'terms.html'), 'utf8'), app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+    const date = (page.match(/Last updated: ([A-Z][a-z]+ \d+, \d{4})/) || [])[1];
+    ok('in-app privacy policy and terms match terms.html (run tools/sync-legal.py)', !!date && app.includes('Last updated: ' + date) && app.includes('Patient-portal records') && app.includes('Health Breach Notification Rule'));
+    const { ctx, pg, errs } = await open('/?demo=1', { width: 390 });
+    await pg.waitForTimeout(800);
+    const pdf = await pg.evaluate(async () => { try { const l = await pdfLib(); return typeof l.getDocument; } catch (e) { return 'failed: ' + (e && (e.message || e.type) || e); } });
+    ok('the PDF reader for medical documents loads', pdf === 'function', pdf);
+    ok('no JavaScript errors loading the PDF reader', !errs.length, errs.slice(0, 3).join(' | '));
+    await ctx.close();
+  }
+
   await browser.close(); server.close();
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
